@@ -1,0 +1,5 @@
+# Old Track Rush address (track-rush.netlify.app).
+# It only hands players' saved progress to the new site, track--rush.vercel.app.
+[build]
+  publish = "."
+  command = ""
