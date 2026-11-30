@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track Rush - move your progress</title>
+<link rel="stylesheet" href="type.css">
+<style>
+  :root { --head: "Open Sans ExtraBold", "Arial Black", Impact, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #10151f; color: #fff; font-family: var(--head); }
+  main { max-width: 520px; margin: 0 auto; padding: 48px 22px; text-align: center; }
+  h1 { font-size: 36px; margin: 0 0 10px; letter-spacing: 1px; font-style: italic; }
+  p { font-size: 18px; line-height: 1.45; color: #c9d3e3; margin: 10px 0; }
+  .box { background: #1b2433; border-radius: 10px; padding: 16px; margin: 22px 0; font-size: 18px; line-height: 1.5; }
+  .box b { color: #ffd23f; }
+  .warn { color: #ff9a8a; }
+  button, a.btn { display: block; width: 100%; box-sizing: border-box; margin: 12px 0; padding: 16px; border: 0; border-radius: 8px;
+    font: inherit; font-size: 20px; letter-spacing: 1px; cursor: pointer; text-decoration: none; color: #fff; }
+  .go { background: #e8402b; }
+  .plain { background: #2b3648; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MOVE YOUR PROGRESS</h1>
+  <div class="box" id="summary">Waiting for your progress from the old site...</div>
+  <button class="go hidden" id="accept">MOVE IT HERE</button>
+  <button class="plain hidden" id="cancel">CANCEL</button>
+  <a class="btn plain" id="play" href="./">PLAY</a>
+</main>
+<script>
+'use strict';
+// Old addresses of the game that may send a save here. Saves from any other address are ignored.
+const OLD_SITES = ['https://OLD-SITE-ADDRESS'];
+const ECONOMY_DB = 'trackrush3.economy';
+const KEY = /^trackrush3?\./;
+
+const $ = id => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+const opener = window.opener;
+
+function currentKeys() {
+  const keys = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && KEY.test(k)) keys.push(k); } } catch (e) { /* blocked */ }
+  return keys;
+}
+const tracksIn = keys => keys.filter(k => k.startsWith('trackrush3.best.')).length;
+
+function nameIn(local) {
+  for (const key of ['trackrush3.racingName', 'trackrush.player']) {
+    try { const v = JSON.parse(local[key]); const n = typeof v === 'string' ? v : v && v.name; if (n) return String(n); } catch (e) { /* not set */ }
+  }
+  return '';
+}
+
+// Only accept a save in the exact shape the old page sends, and within sane sizes.
+function valid(save) {
+  if (!save || save.v !== 1 || typeof save.local !== 'object' || save.local === null || Array.isArray(save.local)) return false;
+  const entries = Object.entries(save.local);
+  if (entries.length > 10000) return false;
+  let size = 0;
+  for (const [k, v] of entries) {
+    if (typeof k !== 'string' || k.length > 200 || !KEY.test(k) || typeof v !== 'string') return false;
+    size += k.length + v.length;
+    if (size > 12000000) return false;
+  }
+  if (save.wallet !== null && save.wallet !== undefined) {
+    if (typeof save.wallet !== 'object' || Array.isArray(save.wallet)) return false;
+    try { if (JSON.stringify(save.wallet).length > 2000000) return false; } catch (e) { return false; }
+  }
+  return true;
+}
+
+function writeWallet(wallet) {
+  return new Promise((resolve, reject) => {
+    let open;
+    try { open = indexedDB.open(ECONOMY_DB, 1); } catch (e) { reject(e); return; }
+    open.onupgradeneeded = () => open.result.createObjectStore('wallet');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction('wallet', 'readwrite');
+        tx.objectStore('wallet').put(wallet, 'driver');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+      } catch (e) { db.close(); reject(e); }
+    };
+  });
+}
+
+async function importSave(save) {
+  const before = {};
+  for (const k of currentKeys()) before[k] = localStorage.getItem(k);
+  try {
+    for (const k of Object.keys(before)) localStorage.removeItem(k);
+    for (const [k, v] of Object.entries(save.local)) localStorage.setItem(k, v);
+  } catch (e) {
+    // not enough space: put this site's progress back exactly as it was
+    for (const k of currentKeys()) localStorage.removeItem(k);
+    for (const [k, v] of Object.entries(before)) { try { localStorage.setItem(k, v); } catch (_) { /* best effort */ } }
+    throw new Error('space');
+  }
+  let coins = true;
+  if (save.wallet) { try { await writeWallet(save.wallet); } catch (e) { coins = false; } }
+  try { new BroadcastChannel('trackrush3.wallet-change').postMessage('moved'); } catch (e) { /* older browser */ }
+  return coins;
+}
+
+const tell = msg => { if (opener && fromOrigin) opener.postMessage(msg, fromOrigin); };
+let fromOrigin = null, pending = null, done = false;
+
+if (!opener) {
+  $('summary').textContent = 'Open the old Track Rush site and press "Move my progress" there. It will bring you back here.';
+} else {
+  // Tell the old page this window is ready. Only the real old address can receive it.
+  for (const origin of OLD_SITES) { try { opener.postMessage({ t: 'tr-move-ready' }, origin); } catch (e) { /* closed */ } }
+  setTimeout(() => { if (!pending && !done) $('summary').textContent = 'Nothing arrived from the old site. Go back to it and press the button again.'; }, 15000);
+}
+
+window.addEventListener('message', event => {
+  if (!OLD_SITES.includes(event.origin) || event.source !== opener) return;
+  const msg = event.data || {};
+  if (msg.t !== 'tr-move-data' || pending || done) return;
+  fromOrigin = event.origin;
+  if (!valid(msg.save)) { $('summary').textContent = 'The progress from the old site could not be read. Nothing was changed.'; tell({ t: 'tr-move-cancel' }); return; }
+  pending = msg.save;
+  const incoming = Object.keys(pending.local), here = currentKeys();
+  const name = nameIn(pending.local);
+  let html = 'From the old site: <b>' + tracksIn(incoming) + '</b> track' + (tracksIn(incoming) === 1 ? '' : 's') + ' finished' +
+    (name ? ', racing as <b class="nm"></b>' : '') + (pending.wallet ? ', with your coins and items.' : '.');
+  if (tracksIn(here) > 0) html += '<br><span class="warn">This site already has progress (' + tracksIn(here) + ' track' + (tracksIn(here) === 1 ? '' : 's') +
+    ' finished). Moving will replace it.</span>';
+  $('summary').innerHTML = html;
+  if (name) $('summary').querySelector('.nm').textContent = name;
+  show('accept', true); show('cancel', true); show('play', false);
+});
+
+$('accept').onclick = async () => {
+  if (!pending || done) return;
+  show('accept', false); show('cancel', false);
+  $('summary').textContent = 'Moving...';
+  try {
+    const coins = await importSave(pending);
+    done = true;
+    $('summary').innerHTML = '<b>Done.</b> Your progress is now on this site.' + (coins ? '' : '<br><span class="warn">Your coins could not be moved.</span>');
+    tell({ t: 'tr-move-done' });
+  } catch (e) {
+    $('summary').textContent = 'There was not enough space in this browser to move everything. Nothing was changed.';
+    tell({ t: 'tr-move-cancel' });
+  }
+  show('play', true);
+};
+$('cancel').onclick = () => {
+  pending = null; show('accept', false); show('cancel', false); show('play', true);
+  $('summary').textContent = 'Cancelled. Nothing was changed.';
+  tell({ t: 'tr-move-cancel' });
+};
+</script>
+</body>
+</html>

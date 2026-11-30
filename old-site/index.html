@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track Rush has moved</title>
+<link rel="stylesheet" href="type.css">
+<style>
+  :root { --head: "Open Sans ExtraBold", "Arial Black", Impact, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #10151f; color: #fff; font-family: var(--head); }
+  main { max-width: 520px; margin: 0 auto; padding: 48px 22px; text-align: center; }
+  h1 { font-size: 38px; margin: 0 0 10px; letter-spacing: 1px; font-style: italic; }
+  p { font-size: 18px; line-height: 1.45; color: #c9d3e3; margin: 10px 0; }
+  .box { background: #1b2433; border-radius: 10px; padding: 16px; margin: 22px 0; font-size: 18px; }
+  .box b { color: #ffd23f; }
+  button, a.btn { display: block; width: 100%; box-sizing: border-box; margin: 12px 0; padding: 16px; border: 0; border-radius: 8px;
+    font: inherit; font-size: 20px; letter-spacing: 1px; cursor: pointer; text-decoration: none; color: #fff; }
+  .go { background: #e8402b; }
+  .plain { background: #2b3648; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { min-height: 26px; color: #ffd23f; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TRACK RUSH HAS MOVED</h1>
+  <p>The game now lives at <b id="newName"></b>.</p>
+  <div class="box" id="summary">Checking your progress on this site...</div>
+  <button class="go" id="move" disabled>MOVE MY PROGRESS AND PLAY</button>
+  <a class="btn plain" id="skip">JUST OPEN THE NEW SITE</a>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+'use strict';
+// The new home of the game. This page sends the save from this old address to it.
+const NEW_SITE = 'https://NEW-SITE-ADDRESS';
+const ECONOMY_DB = 'trackrush3.economy';
+
+const $ = id => document.getElementById(id);
+const status = text => { $('status').textContent = text; };
+$('newName').textContent = NEW_SITE.replace(/^https?:\/\//, '');
+$('skip').href = NEW_SITE + '/';
+
+// Everything the game saved in this browser for this address.
+function readLocal() {
+  const out = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && /^trackrush3?\./.test(key)) out[key] = localStorage.getItem(key);
+    }
+  } catch (e) { /* storage blocked */ }
+  return out;
+}
+
+// The coin wallet lives in a small browser database. Read it without creating it when it does not exist.
+function readWallet() {
+  return new Promise(resolve => {
+    let open;
+    try { open = indexedDB.open(ECONOMY_DB); } catch (e) { resolve(null); return; }
+    open.onupgradeneeded = () => { open.transaction.abort(); };   // no wallet here: do not create an empty one
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const read = db.transaction('wallet', 'readonly').objectStore('wallet').get('driver');
+        read.onsuccess = () => { resolve(read.result || null); db.close(); };
+        read.onerror = () => { resolve(null); db.close(); };
+      } catch (e) { resolve(null); db.close(); }
+    };
+  });
+}
+
+function racingName(local) {
+  for (const key of ['trackrush3.racingName', 'trackrush.player']) {
+    try {
+      const v = JSON.parse(local[key]);
+      const name = typeof v === 'string' ? v : v && v.name;
+      if (name) return name;
+    } catch (e) { /* not set */ }
+  }
+  return '';
+}
+
+let save = null;
+(async () => {
+  const local = readLocal();
+  const wallet = await readWallet();
+  const tracks = Object.keys(local).filter(k => k.startsWith('trackrush3.best.')).length;
+  const name = racingName(local);
+  if (!Object.keys(local).length && !wallet) {
+    $('summary').textContent = 'No saved progress was found in this browser.';
+    $('move').textContent = 'OPEN THE NEW SITE';
+    $('move').disabled = false;
+    $('move').onclick = () => { location.href = NEW_SITE + '/'; };
+    return;
+  }
+  save = { v: 1, local, wallet };
+  $('summary').innerHTML = 'Your progress here: <b>' + tracks + '</b> track' + (tracks === 1 ? '' : 's') + ' finished' +
+    (name ? ', racing as <b></b>' : '') + '.';
+  if (name) $('summary').querySelector('b:last-child').textContent = name;
+  $('move').disabled = false;
+})();
+
+let target = null, sent = false, finished = false;
+$('move').onclick = () => {
+  if (!save) return;
+  target = window.open(NEW_SITE + '/move.html', 'trackrush-move');
+  if (!target) { status('Your browser blocked the new window. Allow pop-ups for this site, then press the button again.'); return; }
+  sent = false;
+  status('Opening the new site...');
+};
+
+window.addEventListener('message', event => {
+  if (event.origin !== NEW_SITE || !target || event.source !== target) return;
+  const msg = event.data || {};
+  if (msg.t === 'tr-move-ready' && !sent) {
+    sent = true;
+    target.postMessage({ t: 'tr-move-data', save }, NEW_SITE);
+    status('Progress sent. Finish on the new site.');
+  } else if (msg.t === 'tr-move-done' && !finished) {
+    finished = true;
+    status('Done. Your progress is on the new site. You can close this tab.');
+  } else if (msg.t === 'tr-move-cancel') {
+    status('The move was cancelled on the new site. Nothing was changed.');
+  }
+});
+</script>
+</body>
+</html>
