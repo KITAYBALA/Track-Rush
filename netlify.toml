@@ -1,5 +1,6 @@
 # Old Track Rush address (track-rush.netlify.app).
 # It only hands players' saved progress to the new site, track--rush.vercel.app.
+# Production branch for the Netlify site: old-site.
 [build]
   publish = "."
-  command = ""
+  command = "echo old site page, nothing to build"
