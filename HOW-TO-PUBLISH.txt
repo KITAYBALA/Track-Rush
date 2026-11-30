@@ -1,0 +1,47 @@
+HOW TO PUBLISH TRACK RUSH
+=========================
+
+VERCEL (main site)
+------------------
+The code lives in your GitHub repository. Vercel reads it from there.
+
+First time only:
+1. Go to vercel.com and log in with your GitHub account.
+2. Click "Add New", then "Project".
+3. Find the track-rush repository and click "Import".
+4. Do not change any settings. vercel.json already tells Vercel what to do.
+5. Click "Deploy" and wait about a minute.
+6. To choose the web address: open the project, go to Settings, then General,
+   and change the Project Name (for example track-rush-game).
+   The address becomes track-rush-game.vercel.app if the name is free.
+
+Every update after that:
+Each new change pushed to GitHub publishes itself on Vercel within a minute.
+You do not need to upload anything.
+
+What runs where:
+- client/          the game itself (all pages, code and pictures)
+- api/ranked.js    the Vercel connection for Ranked and Community tracks
+- vercel.json      Vercel settings
+
+
+LEADERBOARD (Firebase)
+----------------------
+1. Open console.firebase.google.com and your track-rush project.
+2. Go to Firestore Database, then Rules.
+3. Delete what is there, paste everything from the file firestore.rules, and click Publish.
+These rules do not expire, unlike test mode.
+
+
+RANKED AND THE TRACK STUDIO
+---------------------------
+They run on a server hosted by ChatGPT (track-rush-ranked.team-move32.chatgpt.site).
+Keep that ChatGPT project running, or those two features stop working.
+If they are not reachable, the game hides Ranked and Community and everything else still works.
+
+
+NETLIFY (old site, optional)
+----------------------------
+Double-click Publish-to-Netlify.cmd on a Windows computer with Node.js installed.
+Do not drag and drop this folder into Netlify: that skips the server file, so Ranked and
+Community would be hidden.

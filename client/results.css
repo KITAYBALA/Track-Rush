@@ -1,0 +1,127 @@
+/* Keep the track visible alongside a single, readable timing sheet. */
+#finish {
+  --finish-inset: clamp(10px, 3vw, 36px);
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  padding: max(var(--finish-inset), env(safe-area-inset-top))
+           max(var(--finish-inset), env(safe-area-inset-right))
+           max(var(--finish-inset), env(safe-area-inset-bottom))
+           max(var(--finish-inset), env(safe-area-inset-left));
+  background: transparent;
+}
+
+body:has(#finish:not(.hidden)) #hud { visibility: hidden; }
+
+#finish #finishSheet {
+  box-sizing: border-box;
+  width: min(100%, 25rem);
+  max-height: 100%;
+  margin: 0;
+  padding: clamp(14px, 2vw, 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  overflow-wrap: anywhere;
+  color: #f8fafc;
+  background: rgba(17, 25, 37, .97);
+  border: 1px solid #485261;
+  border-top: 3px solid var(--orange);
+  border-radius: 6px;
+  box-shadow: 0 5px 24px rgba(9, 13, 20, .28);
+  scrollbar-color: #778497 #1c2634;
+}
+
+#finishHeading {
+  margin: 0;
+  color: #bdc8d4;
+  font: 700 13px/1.3 system-ui, sans-serif;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+
+#finish #finTime {
+  margin: 2px 0 7px;
+  font: 700 clamp(44px, 7vw, 72px)/1 var(--num);
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+
+#finish #finAward { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; }
+#finish #finMedal {
+  min-height: 0;
+  margin: 0;
+  font: 700 17px/1.35 var(--head);
+  letter-spacing: .015em;
+  text-shadow: none;
+}
+#finish #finMedal .medal { vertical-align: -.22em; margin: 0 8px 0 2px; }
+#finish #finMedalGap { font: 600 13px/1.4 system-ui, sans-serif; color: #ffda88; font-variant-numeric: tabular-nums; }
+
+#finish #finPB, #finish #finSector, #finish #finUnlock {
+  margin: 7px 0 0;
+  padding: 0;
+  max-width: 100%;
+  color: #cbd5df;
+  background: transparent;
+  font: 500 14px/1.4 system-ui, sans-serif;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+#finish #finPB.good { color: #9ce3bf; }
+#finish #finUnlock { color: #ffda88; }
+#finish #finPB:empty, #finish #finSector:empty, #finish #finUnlock:empty, #finish #finMedalGap:empty { display: none; }
+
+#finish .finish-primary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 15px 0 10px;
+}
+#finish button {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #f8fafc;
+  font: 700 13px/1.25 system-ui, sans-serif;
+  letter-spacing: .015em;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+#finish .finish-primary button { flex: 1 1 7rem; background: #2a394a; border-color: #728196; }
+#finish #retryBtn { background: #ff793f; border-color: transparent; color: #151a22; }
+#finish .finish-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 6px;
+  margin-top: 10px;
+  padding-top: 3px;
+  border-top: 1px solid #44505f;
+}
+#finish .finish-tools button { padding-inline: 6px; background: transparent; color: #cfdae7; text-align: left; }
+@media (hover: hover) {
+  #finish #retryBtn:hover { background: #ff955f; }
+  #finish #nextBtn:hover, #finish .finish-tools button:hover { background: #39495c; color: white; }
+}
+#finish button:focus-visible { outline: 3px solid #ffe2a1; outline-offset: 1px; }
+#finishSheet:focus { outline: none; }
+
+@media (orientation: landscape) and (max-width: 880px) {
+  #finish #finishSheet { width: clamp(min(11rem, 100%), 48vw, 25rem); }
+}
+@media (orientation: portrait) {
+  #finish { justify-content: flex-end; }
+  #finish #finishSheet { max-height: 80%; }
+}
+@media (max-height: 440px) {
+  #finish { --finish-inset: 8px; }
+  #finish #finishSheet { padding: 11px 13px; }
+  #finish #finTime { margin-bottom: 4px; font-size: 44px; }
+  #finish #finPB, #finish #finSector, #finish #finUnlock { margin-top: 4px; }
+  #finish .finish-primary { margin: 9px 0 4px; }
+  #finish .finish-tools { margin-top: 5px; }
+}

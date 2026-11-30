@@ -1,0 +1,78 @@
+#menu {
+  --menu-unit: clamp(1px, min(.075vw, .146vh), 1.25px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding: max(18px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+           max(18px, env(safe-area-inset-bottom)) max(min(6vw, calc(72 * var(--menu-unit))), 24px, calc(env(safe-area-inset-left) + 12px));
+  overflow-y: auto;
+  touch-action: pan-y;
+  background: linear-gradient(90deg, rgba(10,14,24,.6) 0%, rgba(10,14,24,.25) 40%, transparent 62%);
+}
+#menu > .logo {
+  flex: none;
+  margin: auto 0 calc(20 * var(--menu-unit));
+  transform: skewX(-10deg);
+}
+#menu .l1, #menu .l2 {
+  font-size: clamp(54px, 9vw, calc(104 * var(--menu-unit)));
+  line-height: .92;
+  letter-spacing: calc(2 * var(--menu-unit));
+  text-shadow: calc(6 * var(--menu-unit)) calc(6 * var(--menu-unit)) 0 var(--ink);
+}
+#menu .l2 { color: var(--orange); }
+#menu .row { display: flex; align-items: center; gap: calc(14 * var(--menu-unit)); }
+#menu .stripes { display: flex; flex-direction: column; gap: calc(7 * var(--menu-unit)); }
+#menu .stripes i { display: block; width: calc(70 * var(--menu-unit)); height: calc(9 * var(--menu-unit)); background: var(--yellow); box-shadow: 4px 4px 0 var(--ink); }
+#menu .stripes i:nth-child(2) { width: calc(48 * var(--menu-unit)); background: var(--orange); }
+#menu .stripes i:nth-child(3) { width: calc(28 * var(--menu-unit)); background: #fff; }
+#menu .tag { margin-top: calc(12 * var(--menu-unit)); font-size: calc(13 * var(--menu-unit)); letter-spacing: calc(4 * var(--menu-unit)); color: var(--yellow); text-shadow: 2px 2px 0 var(--ink); }
+#menu .mbtns { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: calc(10 * var(--menu-unit)); }
+#menuProgress { flex: none; margin: calc(24 * var(--menu-unit)) 0 auto; font-size: calc(12 * var(--menu-unit)); line-height: 1.4; letter-spacing: calc(2 * var(--menu-unit)); text-shadow: 2px 2px 0 var(--ink); }
+#menuProgress span { display: inline-block; white-space: nowrap; }
+#menuProgress span + span::before { content: "·"; color: #fff; margin-inline: .72em; }
+#menuProgress b { color: var(--yellow); font-weight: normal; }
+#menu button:focus-visible { outline: 3px solid #ffe795; outline-offset: 2px; }
+body.canfs:not(.fs) #menu .fsbtn { display: block; }
+
+@media (min-width: 761px) and (min-height: 601px) {
+  #menu { padding-top: max(32px, env(safe-area-inset-top)); }
+  #menu .mbtn {
+    min-width: calc(250 * var(--menu-unit));
+    padding: calc(9 * var(--menu-unit)) calc(30 * var(--menu-unit)) calc(7 * var(--menu-unit));
+    font-size: calc(18 * var(--menu-unit)); line-height: 1.2; letter-spacing: calc(3 * var(--menu-unit));
+  }
+  #menu .mbtn.primary { font-size: calc(28 * var(--menu-unit)); }
+}
+
+@media (max-height: 600px), (max-width: 560px) {
+  #menu { padding-left: max(5vw, 20px, calc(env(safe-area-inset-left) + 10px)); }
+  #menu > .logo { margin-bottom: 12px; }
+  #menu .l1, #menu .l2 { font-size: clamp(50px, 12vh, 66px); text-shadow: 4px 4px 0 var(--ink); }
+  #menu .tag { font-size: 10px; letter-spacing: 2px; margin-top: 8px; }
+  #menu .stripes { gap: 4px; }
+  #menu .stripes i { width: 45px; height: 6px; }
+  #menu .stripes i:nth-child(2) { width: 31px; }
+  #menu .stripes i:nth-child(3) { width: 18px; }
+  #menu .mbtns { gap: 6px; }
+  #menu .mbtn { min-width: 210px; font-size: 15px; padding: 7px 22px 5px; }
+  #menu .mbtn.primary { font-size: 22px; }
+  #menuProgress { margin-top: 12px; font-size: 10px; letter-spacing: 1px; }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  #menu { padding-block: max(9px, env(safe-area-inset-top)) max(9px, env(safe-area-inset-bottom)); }
+  #menu > .logo { margin-bottom: 9px; }
+  #menu .l1, #menu .l2 { font-size: clamp(32px, 10.5vh, 45px); }
+  #menu .tag { margin-top: 5px; }
+  #menu .mbtns { gap: 4px; }
+  #menu .mbtn { min-height: 32px; }
+  #menuProgress { margin-top: 8px; }
+}
+@media (pointer: coarse) and (min-height: 390px) {
+  #menu .mbtn { min-height: 44px; }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  #menu > .logo { max-width: calc(100% - 12px); }
+  #menuProgress { max-width: 32ch; }
+}

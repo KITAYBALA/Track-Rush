@@ -1,0 +1,116 @@
+/* Leaderboard entry points on the track list. */
+#trackCards .track-start {
+  display: block; padding: 0; border: 0; background: transparent; color: white;
+  text-align: left; font-family: var(--head);
+}
+#trackCards .tlb[data-board], #trackCards .tlb[data-gact="board"] {
+  color: var(--yellow); background: #222d40; border: 1px solid #657083;
+  padding: 7px 9px; font: 400 12px/1.2 var(--head); letter-spacing: .045em;
+}
+#trackCards .tlb[data-board]:hover, #trackCards .tlb[data-gact="board"]:hover { color: var(--ink); background: var(--yellow); border-color: var(--yellow); }
+#trackCards .tcard.locked { opacity: 1; }
+#trackCards .locked .tnum, #trackCards .locked .tname { color: #c2c9d0; }
+#board button:focus-visible, #replay button:focus-visible, #tracks button:focus-visible, #daily button:focus-visible {
+  outline: 3px solid var(--yellow); outline-offset: 2px;
+}
+#rpTitle { min-width: 0; overflow-wrap: anywhere; }
+#rpTitle:focus:not(:focus-visible) { outline: none; }
+
+#board:has(.leaderboard-panel) { padding: max(14px, env(safe-area-inset-top)) 0 max(18px, env(safe-area-inset-bottom)); touch-action: pan-y; }
+#board .leaderboard-dialog {
+  flex: none; box-sizing: border-box; width: 100%;
+  display: flex; flex-direction: column; align-items: center;
+}
+#board #boardTitle {
+  max-width: calc(100% - 38px); margin: 0 0 16px; font: 400 clamp(25px, 4.2vw, 46px)/1.1 var(--head);
+  letter-spacing: .065em; text-shadow: 4px 4px 0 var(--ink);
+}
+#board #boardTitle:focus { outline: none; }
+#board .leaderboard-panel {
+  box-sizing: border-box; width: min(860px, calc(100% - 36px)); min-width: 0; max-width: none;
+  padding: clamp(14px, 2.3vw, 25px); background: #131b29; border-color: var(--yellow);
+}
+#board .leaderboard-panel .btitle { font-size: clamp(17px, 2.1vw, 24px); line-height: 1.2; overflow-wrap: anywhere; }
+#board .leaderboard-panel .brows {
+  max-height: min(54vh, 560px); overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
+}
+#board .leaderboard-panel .brow {
+  display: grid; grid-template-columns: 2.1em minmax(6em, 1fr) minmax(5.8em, auto) minmax(6em, auto) auto;
+  grid-template-areas: "rank name class time actions"; gap: 7px 12px; padding: 10px 4px; align-items: center;
+}
+#board .leaderboard-panel .bk { grid-area: rank; width: auto; text-align: center; }
+#board .leaderboard-panel .bn {
+  grid-area: name; min-width: 0; font: 650 15px/1.25 system-ui, sans-serif;
+  white-space: normal; overflow-wrap: anywhere; color: var(--driver-ink, #fff);
+}
+#board .leaderboard-panel .bc { grid-area: class; opacity: 1; color: #bdc9db; }
+#board .board-nametag {
+  display: block; margin-top: 2px; color: var(--driver-ink, #ffda7d);
+  font: 700 12px/1.25 var(--head); letter-spacing: .04em;
+}
+#board .leaderboard-panel .bt { grid-area: time; min-width: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#board .board-actions { grid-area: actions; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+#board .board-actions button {
+  box-sizing: border-box; min-height: 38px; padding: 6px 12px; border: 1px solid #65758c;
+  background: #243148; color: #fff; font: 400 12px/1.2 var(--head); letter-spacing: .025em;
+}
+#board .board-actions .board-watch { color: var(--ink); background: var(--yellow); border-color: var(--yellow); }
+#board .board-actions button:hover:not(:disabled) { background: #364762; }
+#board .board-actions .board-watch:hover:not(:disabled) { background: #ffe181; }
+#board .board-actions button:disabled { color: #bcc3ce; background: #2b3340; border-color: #535e70; cursor: default; }
+#board .board-local { border-left: 3px solid var(--yellow); background: #202b3e; }
+#board #boardWatchStatus {
+  margin-top: 10px; color: #ffe399; font: 600 14px/1.4 system-ui, sans-serif; overflow-wrap: anywhere;
+}
+#board #boardWatchStatus:empty { margin: 0; }
+#board:has(.leaderboard-panel) .finbtns { margin-top: 16px; }
+#board .leaderboard-panel .bnote { color: #e1e7ef; opacity: 1; }
+
+@media (max-width: 760px) {
+  #board .leaderboard-panel .brow {
+    grid-template-columns: 1.7em minmax(0, 1fr) auto;
+    grid-template-areas: "rank name time" "rank class time" ". actions actions";
+    gap: 3px 8px; padding: 10px 3px;
+  }
+  #board .board-actions { margin: 5px 0 2px; }
+  #board .leaderboard-panel .bt { font-size: 22px; }
+  #board .leaderboard-panel .bt .medal { width: 9px !important; height: 9px !important; margin-right: 4px; }
+  #board .leaderboard-panel { width: calc(100% - 24px); }
+  #tracks {
+    box-sizing: border-box; padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    display: flex; flex-direction: column; gap: 12px; overflow-y: auto; touch-action: pan-y;
+  }
+  #tracks .topbar, #tracks #worldTabs, #tracks #condBar, #tracks #trackCards { position: static; }
+  #tracks .topbar, #tracks #worldTabs, #tracks #condBar, #tracks #trackCards { flex-shrink: 0; }
+  #tracks #worldTabs { gap: 6px; }
+  #tracks #worldTabs:empty { display: none; }
+  #tracks .wtab { padding: 8px 10px 6px; font-size: 12px; }
+  #tracks #condBar { flex-wrap: wrap; gap: 4px; }
+  #tracks #condBar .seg { font-size: 10px; padding: 7px 8px; margin: 0; }
+  #tracks #condBar .cgap { width: 2px; }
+  #tracks #trackCards { margin-top: auto; }
+  #tracks #trackCards.tgrid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+    padding: 4px 4px 8px; overflow: visible;
+  }
+  #tracks .gscroll { touch-action: pan-x pan-y; }
+}
+@media (max-width: 520px) {
+  #tracks #trackCards.tgrid { grid-template-columns: 1fr; }
+  #daily { overflow-y: auto; touch-action: pan-y; }
+  #daily .topbar { position: static; margin: 14px 19px; }
+  #daily .dpanel { position: static; transform: none; margin: 20px 20px 32px; }
+  #daily .dcard { box-sizing: border-box; width: 100%; }
+  #daily .finbtns { gap: 10px; }
+  #daily .finbtns button { min-height: 44px; padding-inline: 13px; font-size: 14px; }
+  #daily .dstreak:empty { margin: 0; min-height: 0; }
+  #replay .rptop { left: 14px; right: 14px; align-items: flex-start; }
+  #replay .rphelp { display: none; }
+  #rpTitle { box-sizing: border-box; max-width: 100%; padding-inline: 9px; font-size: 19px; letter-spacing: .025em; }
+  #replay .rpbar { left: 8px; right: 8px; gap: 6px; padding: 9px; }
+  #rpTimeline { flex-basis: 115px; min-width: 95px; }
+}
+@media (pointer: coarse) {
+  #trackCards [data-board], #trackCards [data-gact="board"], #board .board-actions button { min-height: 44px; }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "track-rush-ranked",
+  "version": "0.10.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-worker.mjs",
+    "dev": "npm run build && node tools/dev.mjs",
+    "test": "npm run build && node tools/smoke.mjs"
+  }
+}

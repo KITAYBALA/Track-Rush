@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Track Rush</title>
+<link rel="stylesheet" href="type.css">
+<style>
+  :root {
+    --panel: rgba(13, 18, 30, .9); --ink: #10151f; --orange: #ff5b1f; --yellow: #ffd23f; --blue: #1f6fe8;
+    --head: "Open Sans ExtraBold", "Arial Black", Impact, sans-serif; --num: "Open Sans Condensed Bold", "Arial Narrow", Impact, sans-serif;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f4d9b5; touch-action: none; }
+  body { font-family: var(--head); color: #fff; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  button { font-family: var(--head); color: #fff; cursor: pointer; }
+  .hidden { display: none !important; }
+  .sk { transform: skewX(-12deg); } .un { display: inline-block; transform: skewX(12deg); }
+  .medal { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px; margin-right: 7px;
+           box-shadow: inset 0 0 0 3px rgba(0,0,0,.18), 0 0 0 2px rgba(255,255,255,.85); }
+  .dim { opacity: .55; }
+  .kc { display: inline-block; background: rgba(13,18,30,.75); border-bottom: 3px solid rgba(0,0,0,.4); padding: 0 7px; margin-right: 4px; border-radius: 3px; }
+
+  /* ---------- race HUD ---------- */
+  #flash { position: fixed; inset: 0; pointer-events: none; background: #fff; opacity: 0; transition: opacity .35s; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #timerBox { position: absolute; top: 14px; left: 50%; width: 240px; margin-left: -120px; text-align: center; background: var(--panel);
+              border-bottom: 4px solid var(--orange); box-shadow: 6px 6px 0 rgba(0,0,0,.28); }
+  #time { font-family: var(--num); font-size: 60px; line-height: 58px; padding-top: 8px; font-weight: 600; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+  #trackLabel { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 3px; opacity: .85; text-shadow: 1px 1px 0 rgba(0,0,0,.5); white-space: nowrap; }
+  #split { position: absolute; top: 112px; left: 50%; transform: translateX(-50%) skewX(-12deg); padding: 2px 18px 0; font-family: var(--num); font-size: 38px;
+           line-height: 40px; font-weight: 600; opacity: 0; transition: opacity .15s; box-shadow: 5px 5px 0 rgba(0,0,0,.25); white-space: nowrap; }
+  #split.show { opacity: 1; } #split.good { background: var(--blue); } #split.bad { background: #e3262f; } #split.info { background: var(--panel); }
+  #hud.rival #split { box-sizing: border-box; width: max-content; max-width: calc(100% - 40px); padding: 5px 14px;
+    white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: clamp(18px, 3vw, 32px); line-height: 1.1; }
+  #hud.rival #targetBox { max-width: 30vw; overflow-wrap: anywhere; }
+  #cpBox { position: absolute; top: 18px; left: 22px; background: var(--panel); padding: 6px 16px 4px; box-shadow: 5px 5px 0 rgba(0,0,0,.25); border-left: 4px solid var(--blue); }
+  #cpBox .lbl { font-size: 13px; opacity: .7; margin-right: 8px; letter-spacing: 1px; }
+  #cpNum { font-family: var(--num); font-size: 34px; line-height: 30px; font-weight: 600; vertical-align: middle; }
+  #cpDots { display: inline-block; margin-left: 10px; vertical-align: middle; }
+  #cpDots i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; transform: rotate(45deg); border: 2px solid #5b9bff; box-sizing: border-box; }
+  #cpDots i.on { background: #5b9bff; }
+  #targetBox { position: absolute; top: 70px; left: 22px; background: rgba(13,18,30,.7); padding: 5px 14px 3px; font-size: 13px; letter-spacing: .5px; }
+  #targetBox b { font-family: var(--num); font-size: 24px; font-weight: 600; margin-left: 6px; vertical-align: -2px; }
+  #speedBox { position: absolute; right: 26px; bottom: 22px; text-align: right; }
+  #speedNum { font-family: var(--num); font-size: 92px; line-height: 70px; font-weight: 700; font-style: italic; text-shadow: 4px 4px 0 rgba(0,0,0,.3); font-variant-numeric: tabular-nums; }
+  #speedUnit { font-size: 14px; letter-spacing: 2px; opacity: .85; margin: 2px 0 8px; text-shadow: 2px 2px 0 rgba(0,0,0,.3); }
+  #speedBar { display: flex; gap: 3px; justify-content: flex-end; transform: skewX(-20deg); }
+  #speedBar i { width: 8px; height: 16px; background: rgba(0,0,0,.35); }
+  #speedBar i.on { background: #fff; } #speedBar i.on.y { background: var(--yellow); } #speedBar i.on.r { background: var(--orange); }
+  #boostTag { position: absolute; right: 30px; bottom: 150px; background: var(--orange); padding: 3px 14px 1px; font-size: 18px; letter-spacing: 2px; opacity: 0; transition: opacity .1s; box-shadow: 4px 4px 0 rgba(0,0,0,.25); }
+  #boostTag.on { opacity: 1; }
+  #hint { position: absolute; left: 22px; bottom: 20px; font-size: 12px; letter-spacing: .5px; line-height: 2.1; transition: opacity 1s; text-shadow: 1px 1px 0 rgba(0,0,0,.5); }
+  #countdown { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); pointer-events: none; font-family: var(--num); font-size: 220px; font-weight: 700;
+               font-style: italic; line-height: 1; color: #fff; text-shadow: 8px 8px 0 var(--orange), 12px 12px 0 rgba(0,0,0,.25); opacity: 0; }
+  #countdown.go { color: var(--yellow); text-shadow: 8px 8px 0 #c43a0a, 12px 12px 0 rgba(0,0,0,.25); }
+  #countdown.pop { animation: pop .55s ease-out forwards; }
+  @keyframes pop { 0% { opacity: 0; transform: translate(-50%,-50%) scale(1.8); } 18% { opacity: 1; transform: translate(-50%,-50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%,-50%) scale(.92); } }
+
+  /* ---------- shared screen pieces ---------- */
+  .screen { position: fixed; inset: 0; }
+  .topbar { position: absolute; top: 18px; left: max(4vw, 18px); right: max(4vw, 18px); display: flex; align-items: center; gap: 18px; }
+  .topbar h2 { margin: 0; font-size: clamp(22px, 3vw, 34px); letter-spacing: 2px; font-weight: normal; text-shadow: 4px 4px 0 var(--ink); transform: skewX(-10deg); }
+  .back { border: 0; background: var(--panel); font-size: 15px; letter-spacing: 2px; padding: 10px 18px 8px; transform: skewX(-12deg); box-shadow: 5px 5px 0 rgba(0,0,0,.3); }
+  .bigbtn { border: 0; background: var(--orange); font-size: 26px; letter-spacing: 3px; padding: 12px 40px 10px; transform: skewX(-12deg); box-shadow: 7px 7px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
+  .bigbtn:hover { transform: skewX(-12deg) translate(-2px,-2px); box-shadow: 9px 9px 0 var(--ink); }
+  .bigbtn:active { transform: skewX(-12deg) translate(3px,3px); box-shadow: 3px 3px 0 var(--ink); }
+  .btn2 { border: 0; background: var(--panel); font-size: 17px; letter-spacing: 2px; padding: 12px 24px 10px; transform: skewX(-12deg); box-shadow: 6px 6px 0 rgba(0,0,0,.3); }
+  .btn2:hover, .back:hover { background: #26324d; }
+  .seg { border: 0; background: rgba(255,255,255,.1); font-size: 13px; letter-spacing: 1px; padding: 8px 12px 6px; margin: 0 3px 3px 0; }
+  .seg.on { background: var(--orange); }
+  .seg:hover:not(.on) { background: rgba(255,255,255,.2); }
+
+  /* shared menu buttons */
+  .mbtn { border: 0; background: var(--panel); font-size: 18px; letter-spacing: 3px; padding: 9px 30px 7px; min-width: 250px; text-align: left;
+          transform: skewX(-12deg); box-shadow: 6px 6px 0 rgba(0,0,0,.3); transition: transform .08s, background .1s; }
+  .mbtn:hover { background: #26324d; transform: skewX(-12deg) translateX(6px); }
+  .mbtn.primary { background: var(--orange); font-size: 28px; box-shadow: 7px 7px 0 var(--ink); }
+  .mbtn.primary:hover { background: #ff6d35; }
+
+  /* ---------- track select ---------- */
+  #tracks { background: linear-gradient(180deg, rgba(10,14,24,.55), rgba(10,14,24,.15) 45%, rgba(10,14,24,.5)); }
+  #worldTabs { position: absolute; top: 92px; left: max(4vw, 18px); display: flex; gap: 10px; flex-wrap: wrap; }
+  #condBar { position: absolute; top: 26px; right: max(4vw, 18px); display: flex; gap: 4px; align-items: center; }
+  #condBar .seg { font-size: 13px; padding: 8px 12px 6px; } #condBar .seg.off { opacity: .35; cursor: not-allowed; } #condBar .cgap { width: 12px; }
+  .wtab { border: 0; background: var(--panel); font-size: 15px; letter-spacing: 2px; padding: 10px 20px 8px; transform: skewX(-12deg); }
+  .wtab.on { background: var(--yellow); color: var(--ink); }
+  #trackCards { position: absolute; left: max(4vw, 18px); right: max(4vw, 18px); bottom: max(7vh, 30px); display: flex; gap: 20px; flex-wrap: wrap; }
+  .tcard { flex: 1 1 220px; max-width: 340px; border: 0; text-align: left; background: var(--panel); padding: 16px 20px 14px; transform: skewX(-6deg);
+           box-shadow: 8px 8px 0 rgba(0,0,0,.3); border-top: 5px solid var(--orange); transition: transform .1s; }
+  .tcard > * { transform: skewX(6deg); }
+  .tcard:hover:not(.locked) { transform: skewX(-6deg) translateY(-6px); }
+  .tcard.locked { border-top-color: #555; opacity: .8; cursor: not-allowed; }
+  .tnum { font-family: var(--num); font-size: 44px; line-height: 36px; color: var(--yellow); }
+  .tname { font-size: 22px; margin: 4px 0 10px; }
+  .tmedal { font-size: 13px; letter-spacing: 1px; }
+  .tbest { font-family: var(--num); font-size: 30px; line-height: 30px; margin-top: 6px; }
+  .tmedals { font-family: var(--num); font-size: 17px; opacity: .8; margin-top: 6px; }
+  .tmedals .medal { margin: 0 3px 0 6px; } .tmedals .medal:first-child { margin-left: 0; }
+  .tlock { font-size: 13px; letter-spacing: 1px; line-height: 1.6; opacity: .85; margin-top: 18px; }
+  /* six tracks per world: a 3 x 2 grid */
+  #trackCards.tgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 18px; max-width: 1100px; align-items: stretch; }
+  .tgrid .tcard { max-width: none; padding: 12px 18px 12px; }
+  .tgrid .tnum { font-size: 34px; line-height: 30px; } .tgrid .tname { font-size: 19px; margin: 2px 0 6px; }
+  .tgrid .tbest { font-size: 26px; line-height: 26px; margin-top: 4px; } .tgrid .tmedals { font-size: 16px; margin-top: 4px; }
+  .tgrid .tlb { margin-top: 8px; } .tgrid .tlock { margin-top: 10px; }
+
+  /* ---------- garage ---------- */
+  #garage { background: linear-gradient(90deg, rgba(10,14,24,.55), transparent 50%); }
+  .gpanel { position: absolute; left: max(4vw, 18px); top: 92px; width: min(330px, 84vw); box-shadow: 8px 8px 0 rgba(0,0,0,.25); max-height: calc(100vh - 112px); overflow-y: auto; background: var(--panel); padding: 16px 22px; transform: skewX(-6deg); box-sizing: border-box; }
+  .gpanel > * { transform: skewX(6deg); }
+  .glabel { font-size: 12px; letter-spacing: 3px; color: var(--yellow); margin: 12px 0 8px; }
+  .styleRow { display: flex; align-items: center; justify-content: space-between; }
+  .styleRow button { border: 0; background: rgba(255,255,255,.12); width: 44px; height: 40px; font-size: 18px; }
+  .styleRow button:hover { background: var(--orange); }
+  #styleName { font-size: 28px; letter-spacing: 3px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sw { width: 34px; height: 34px; border: 3px solid rgba(255,255,255,.25); border-radius: 50%; padding: 0; }
+  .sw.on { border-color: #fff; box-shadow: 0 0 0 3px var(--orange); }
+  .sw.lock { position: relative; opacity: .45; } .sw.lock::after { content: '🔒'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; }
+  .stickers { display: flex; flex-wrap: wrap; gap: 5px; } .stickers .seg { font-size: 11px; padding: 6px 9px 4px; } .stickers .seg.lock { opacity: .5; }
+  .note { font-family: system-ui, sans-serif; font-size: 13px; opacity: .75; margin: 16px 0 2px; }
+
+  /* ---------- editor ---------- */
+  #editor { pointer-events: none; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); padding: 0 max(2vw, 10px) 8px; box-sizing: border-box; }
+  #editor > * { pointer-events: auto; }
+  #editor .topbar { pointer-events: none; } #editor .topbar > * { pointer-events: auto; }
+  #palette .pgroup { grid-column: 1 / -1; font-size: 11px; letter-spacing: 2px; opacity: .75; margin: 8px 0 2px; }
+  #palette .piece.deco { background: rgba(60, 120, 70, .55); } #palette .ptools { grid-column: 1 / -1; display: flex; gap: 4px; }
+  #palette .ptools .piece { flex: 0 0 34px; } #palette .ptools .piece.wide { flex: 1; } #palette .piece[disabled] { opacity: .4; }
+  #themeBtns { margin-left: auto; background: var(--panel); padding: 6px 6px 3px 9px; transform: skewX(-12deg); }
+  #palette { grid-row: 1; align-self: stretch; margin: 84px 0 8px; overflow-y: auto; touch-action: pan-y; align-content: start; width: 236px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-right: 4px; }
+  .piece { border: 0; background: var(--panel); font-size: 12px; letter-spacing: .5px; padding: 9px 8px 7px; text-align: left; box-shadow: 3px 3px 0 rgba(0,0,0,.3); }
+  .piece:hover { background: var(--orange); }
+  .piece b { display: inline-block; min-width: 18px; color: var(--yellow); font-weight: normal; margin-right: 4px; }
+  .piece:hover b { color: #fff; }
+  #editorDock { grid-row: 2; min-width: 0; }
+  .timelineBar { background: var(--panel); padding: 6px; border-top: 2px solid var(--yellow); }
+  .timelineRow { display: flex; gap: 6px; align-items: stretch; }
+  #pieceList, .ebar { display: flex; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; }
+  #pieceList { gap: 4px; min-width: 0; padding: 2px; }
+  .trackToken, #appendMode { border: 1px solid #697486; background: #202b3c; padding: 4px 8px; min-height: 40px; flex: none; font-size: 12px; }
+  .trackToken b { display: block; color: #c1ccdc; font: 11px system-ui,sans-serif; }
+  .trackToken[aria-pressed="true"], #appendMode[aria-pressed="true"] { border-color: var(--yellow); background: #534525; }
+  .trackToken:disabled { opacity: .7; cursor: default; }
+  .trackToken.conflict, #appendMode.conflict { box-shadow: inset 0 0 0 2px #ff695f; }
+  #editHint { margin: 0 2px 4px; color: #f3f4f8; font: 600 13px/1.3 system-ui,sans-serif; }
+  #editHint.warn { color: #ffb0a8; }
+  .ebar { align-items: center; gap: 8px; padding: 7px 6px 6px; }
+  .ebar button { flex: none; white-space: nowrap; }
+  .ebar button:disabled { opacity: .45; }
+  .ebar .btn2 { font-size: 14px; padding: 10px 16px 8px; }
+  .ebar .btn2.on { background: var(--orange); }
+  .ebar .bigbtn { font-size: 20px; padding: 10px 26px 8px; }
+  #estatus { position: absolute; left: calc(max(2vw, 10px) + 248px); right: 10px; top: 88px; width: fit-content; font-size: 13px; letter-spacing: 1px; background: rgba(13,18,30,.75); padding: 7px 12px 5px; }
+  #estatus .ok { color: #7ee08c; } #estatus .warn { color: var(--yellow); }
+  .ehelp { position: absolute; left: 264px; top: 124px; font-family: system-ui, sans-serif; font-size: 12px; opacity: .9; text-shadow: 1px 1px 0 rgba(0,0,0,.6); pointer-events: none !important; }
+
+  /* ---------- overlays ---------- */
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; background: rgba(10,14,24,.45);
+             overflow-y: auto; padding: 12px 0; box-sizing: border-box; }
+  .overlay > :first-child { margin-top: auto; } .overlay > :last-child { margin-bottom: auto; }
+  .ptitle { font-size: 56px; letter-spacing: 6px; text-shadow: 5px 5px 0 var(--ink); transform: skewX(-10deg); margin-bottom: 18px; }
+  .plist { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+  .plist .mbtn { min-width: 280px; }
+  .spanel { background: var(--panel); padding: 20px 26px; box-shadow: 8px 8px 0 rgba(0,0,0,.3); border-top: 5px solid var(--yellow); min-width: min(440px, 86vw); }
+  .srow { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .srow label { font-size: 14px; letter-spacing: 2px; }
+  .srow input[type=range] { width: 180px; accent-color: var(--orange); }
+  .snote { font-family: system-ui, sans-serif; font-size: 12px; opacity: .7; margin-top: 10px; }
+  #settings { touch-action: pan-y; overscroll-behavior: contain; }
+  #settings .spanel { box-sizing: border-box; min-width: min(440px, calc(100% - 24px)); max-width: calc(100% - 24px); }
+  #settings .nameRow { grid-column: 1 / -1; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,.16); }
+  #settings .nameRow label { display: block; margin-bottom: 6px; font-size: 14px; letter-spacing: 2px; }
+  #settings .nameFields { display: flex; align-items: stretch; gap: 8px; }
+  #setName { box-sizing: border-box; flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid #788491;
+    background: #0c121c; color: #fff; font: 16px system-ui, sans-serif; user-select: text; -webkit-user-select: text; }
+  #setName[aria-invalid="true"] { border-color: #ffab97; }
+  #saveName { min-height: 44px; padding: 0 14px; border: 0; background: #285685; font: 700 14px system-ui, sans-serif; }
+  #setName:focus-visible, #saveName:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+  #nameHint, #nameStatus { font: 13px/1.4 system-ui, sans-serif; }
+  #nameHint { margin: 6px 0 0; color: #c3cbd6; }
+  #nameStatus { margin: 0; color: #fff; overflow-wrap: anywhere; }
+  #nameStatus[data-error="true"] { color: #ffb4a8; }
+  @media (max-width: 560px) {
+    #settings .spanel { display: block; padding-inline: 14px; }
+    #settings .srow { flex-wrap: wrap; gap: 4px 8px; }
+  }
+  .finbtns { display: flex; gap: 16px; align-items: center; margin-top: 26px; flex-wrap: wrap; justify-content: center; }
+  textarea { width: min(560px, 80vw); height: 110px; font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; background: #0b1020; color: #fff;
+             border: 2px solid rgba(255,255,255,.2); padding: 10px; resize: none; user-select: text; -webkit-user-select: text; }
+  #codeErr { font-family: system-ui, sans-serif; font-size: 13px; color: #ffb4a8; min-height: 18px; margin: 6px 0; }
+  #toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%) skewX(-10deg); background: var(--panel); padding: 10px 22px 8px; font-size: 15px;
+           letter-spacing: 1px; opacity: 0; pointer-events: none; transition: opacity .2s; box-shadow: 5px 5px 0 rgba(0,0,0,.3); border-left: 4px solid var(--blue); white-space: nowrap; }
+  #toast.show { opacity: 1; } #toast.bad { border-left-color: #e3262f; }
+
+  /* ---------- touch ---------- */
+  #vig { position: fixed; inset: 0; pointer-events: none; opacity: .4;
+         background: radial-gradient(ellipse 75% 70% at 50% 46%, rgba(0,0,0,0) 55%, rgba(8,10,20,.42) 100%); }
+  #touch { position: fixed; inset: 0; pointer-events: none; display: none;
+           --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --st: env(safe-area-inset-top, 0px); }
+  #touch.on { display: block; }
+  body.ovl #touch { display: none !important; }
+  #touch button, #tSteerPad { position: absolute; pointer-events: auto; touch-action: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #touch button { border-radius: 50%; border: 3px solid rgba(255,255,255,.8); background: rgba(13,18,30,.42); font-size: 15px; letter-spacing: 1px;
+                  padding: 0; box-shadow: 0 3px 0 rgba(0,0,0,.25); }
+  #touch button.down { background: rgba(255,91,31,.8); border-color: #fff; transform: scale(.95); }
+  #tLeft, #tRight { bottom: calc(18px + var(--sb)); width: 100px; height: 100px; font-size: 34px !important; }
+  #tLeft { left: calc(16px + var(--sl)); } #tRight { left: calc(130px + var(--sl)); }
+  #tGas { right: calc(16px + var(--sr)); bottom: calc(18px + var(--sb)); width: 112px; height: 112px; font-size: 19px !important; }
+  #tBrake { right: calc(142px + var(--sr)); bottom: calc(18px + var(--sb)); width: 86px; height: 86px; }
+  #tDrift { right: calc(60px + var(--sr)); bottom: calc(146px + var(--sb)); width: 78px; height: 78px; }
+  #touch .small { top: calc(12px + var(--st)); width: 54px; height: 54px; font-size: 20px !important; }
+  #tPause { right: calc(16px + var(--sr)); } #tCp { right: calc(80px + var(--sr)); font-size: 26px !important; }
+  #tSteerPad { display: none; left: calc(16px + var(--sl)); bottom: calc(18px + var(--sb)); width: 260px; height: 100px; border-radius: 50px;
+               border: 3px solid rgba(255,255,255,.8); background: rgba(13,18,30,.42); box-sizing: border-box; }
+  #tSteerPad .ar { position: absolute; top: 50%; transform: translateY(-50%); font-size: 22px; opacity: .6; } #tSteerPad .l { left: 18px; } #tSteerPad .r { right: 18px; }
+  #tKnob { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; background: rgba(255,255,255,.88);
+           box-shadow: 0 3px 0 rgba(0,0,0,.3); pointer-events: none; }
+  #touch.slider #tSteerPad { display: block; } #touch.slider #tLeft, #touch.slider #tRight { display: none; }
+  #touch.autogas #tGas { display: none; }
+  #touch.autogas #tBrake { right: calc(16px + var(--sr)); width: 104px; height: 104px; }
+  #touch.autogas #tDrift { right: calc(134px + var(--sr)); bottom: calc(18px + var(--sb)); width: 90px; height: 90px; }
+  body.touch #hint { display: none; }
+  body.touch #speedBox { right: 50%; transform: translateX(50%); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); text-align: center; }
+  body.touch #speedNum { font-size: 52px; line-height: 44px; } body.touch #speedUnit { margin: 0 0 4px; font-size: 11px; }
+  body.touch #speedBar { justify-content: center; }
+  body.touch #boostTag { right: 50%; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); transform: translateX(50%) skewX(-12deg); font-size: 15px; }
+  body.touch:not(.haspad) .padnote { display: none; } body.touch #speedBar i { width: 6px; height: 11px; }
+  .fsbtn { position: absolute; top: 14px; right: 16px; font-size: 13px; padding: 9px 16px 7px; display: none; }
+  body.touch.canfs .fsbtn { display: block; } body.fs .fsbtn { display: none !important; }
+  #rotate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px;
+            text-align: center; background: rgba(10,14,24,.94); }
+  #rotate .ptitle { font-size: 30px; letter-spacing: 3px; margin: 0; } #rotate .ricon { font-size: 54px; }
+  @media (orientation: portrait) { body.touch:not(.rotateok) #rotate { display: flex; } }
+  .touchonly.hidden { display: none !important; }
+  /* training tips */
+  #tip { position: absolute; top: 160px; left: 50%; transform: translate(-50%, -10px) skewX(-10deg); background: rgba(13,18,30,.9); border-left: 5px solid #b07cff;
+         padding: 10px 22px 8px; font-size: 18px; letter-spacing: 1px; white-space: nowrap; opacity: 0; transition: opacity .25s, transform .25s;
+         box-shadow: 6px 6px 0 rgba(0,0,0,.3); max-width: 92vw; }
+  #tip.show { opacity: 1; transform: translate(-50%, 0) skewX(-10deg); animation: tipin .6s ease-out; }
+  #tip > span { display: inline-block; transform: skewX(10deg); } #tip .ticon { margin-right: 12px; font-size: 22px; vertical-align: -2px; }
+  @keyframes tipin { 0% { border-left-color: #fff; } 100% { border-left-color: #b07cff; } }
+  #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #10151f; font-size: 18px; padding: 20px; text-align: center; }
+
+  /* ---------- garage class ---------- */
+  #classStats .cst { display: flex; align-items: center; gap: 4px; font-size: 11px; letter-spacing: 1px; margin: 3px 0; }
+  #classStats .cst span { width: 92px; opacity: .8; }
+  #classStats .cst i { width: 22px; height: 8px; background: rgba(255,255,255,.15); transform: skewX(-20deg); }
+  #classStats .cst i.on { background: var(--orange); }
+  /* ---------- daily ---------- */
+  .dpanel { position: absolute; left: max(4vw, 18px); top: 50%; transform: translateY(-45%); }
+  .dnum { font-size: clamp(48px, 7vw, 86px); line-height: .95; color: var(--yellow); text-shadow: 6px 6px 0 var(--ink); transform: skewX(-10deg); }
+  .ddate { font-size: 14px; letter-spacing: 3px; margin: 8px 0 18px; text-shadow: 2px 2px 0 var(--ink); }
+  .card { background: var(--panel); box-shadow: 8px 8px 0 rgba(0,0,0,.3); padding: 16px 22px 14px; border-top: 5px solid var(--yellow); }
+  .card .t1 { font-size: 11px; letter-spacing: 2px; color: var(--yellow); margin-bottom: 8px; }
+  .card .row { display: flex; align-items: center; font-size: 14px; padding: 4px 0; }
+  .card .row b { margin-left: auto; font-family: var(--num); font-size: 25px; font-weight: 500; line-height: 22px; }
+  .card .pb { border-top: 1px solid rgba(255,255,255,.15); margin-top: 8px; padding-top: 8px; font-size: 14px; display: flex; align-items: center; }
+  .card .pb b { margin-left: auto; font-family: var(--num); font-size: 25px; font-weight: 500; line-height: 22px; color: var(--yellow); }
+  .dcard { width: min(360px, 84vw); }
+  .dstreak { margin-top: 14px; font-size: 16px; letter-spacing: 2px; text-shadow: 2px 2px 0 var(--ink); min-height: 20px; }
+  /* ---------- challenges ---------- */
+  #challenges { background: rgba(10,14,24,.55); }
+  .chwrap { position: absolute; top: 84px; overflow-y: auto; left: max(4vw, 18px); right: max(4vw, 18px); bottom: 20px; display: flex; gap: 22px; overflow: auto; }
+  .chgoals { flex: 1; min-width: 0; }
+  .chwallet { display: flex; align-items: baseline; gap: 9px; margin-bottom: 12px; padding: 8px 12px; width: fit-content; background: var(--panel); font: 600 14px/1.4 system-ui, sans-serif; }
+  .chwallet b, .chcoins { color: #ffdc87; }
+  .chcoins { margin: 8px 0 0; font: 650 12px/1.4 system-ui, sans-serif; }
+  #finDriverTag:not(:empty) { display: inline-block; margin-top: 9px; padding: 3px 9px; border: 1px solid #6b8491; border-radius: 3px; color: #c4edf3; font: 650 12px/1.4 system-ui,sans-serif; }
+  #chList { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-content: start; }
+  .chcard { background: var(--panel); padding: 12px 14px 12px; border-left: 4px solid #555; box-shadow: 4px 4px 0 rgba(0,0,0,.3); }
+  .chcard.done { border-left-color: var(--yellow); }
+  .chname { font-size: 15px; letter-spacing: 1px; }
+  .chdesc { font-family: system-ui, sans-serif; font-size: 12px; opacity: .8; margin: 4px 0 8px; }
+  .chbar { height: 6px; background: rgba(255,255,255,.12); } .chbar i { display: block; height: 100%; background: var(--orange); }
+  .chcard.done .chbar i { background: var(--yellow); }
+  .statbox { width: 280px; flex: none; background: var(--panel); padding: 14px 18px; align-self: start; box-shadow: 6px 6px 0 rgba(0,0,0,.3); }
+  .srow2 { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+  .srow2 b { font-weight: normal; color: var(--yellow); }
+  @media (max-width: 650px) {
+    #challenges .chwrap { display: block; }
+    #challenges .statbox { box-sizing: border-box; width: 100%; margin-top: 14px; }
+    #challenges #chList { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+  }
+  /* ---------- replay ---------- */
+  #replay { pointer-events: none; }
+  #replay .rpbar, #replay .rptop { pointer-events: auto; }
+  .rptop { position: absolute; top: 16px; left: 20px; right: 20px; display: flex; align-items: center; gap: 18px; }
+  #rpTitle { font-size: 26px; letter-spacing: 4px; background: #e3262f; padding: 4px 16px 2px; transform: skewX(-12deg); box-shadow: 5px 5px 0 rgba(0,0,0,.3); }
+  .rphelp { font-size: 11px; letter-spacing: 1px; opacity: .9; text-shadow: 1px 1px 0 rgba(0,0,0,.6); }
+  .rpbar { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+           background: rgba(13,18,30,.75); padding: 10px 14px; }
+  .rpbar .btn2 { font-size: 12px; letter-spacing: 1px; padding: 8px 11px 6px; box-shadow: none; }
+  .rpbar .seg { font-size: 11px; padding: 8px 9px 6px; }
+  .rpbar .bigbtn { font-size: 16px; padding: 8px 18px 6px; box-shadow: 4px 4px 0 var(--ink); }
+  #rpTimeline { flex: 1; min-width: 160px; accent-color: var(--orange); }
+  #rpTime { font-family: var(--num); font-size: 20px; min-width: 128px; }
+  #replay.hideui .rpbar, #replay.hideui .rptop { display: none; }
+  #photoBox { background: rgba(10,14,24,.85); }
+  #photoImg { max-width: 80vw; max-height: 62vh; border: 4px solid #fff; box-shadow: 8px 8px 0 rgba(0,0,0,.3); user-select: auto; -webkit-user-select: auto; }
+  /* ---------- online ---------- */
+  .tlb { margin-top: 10px; border: 0; background: rgba(255,255,255,.12); font-size: 12px; letter-spacing: 1px; padding: 6px 10px 4px; }
+  .tlb:hover { background: var(--orange); }
+  .tcard { cursor: pointer; }
+
+  /* ---------- leaderboards, gallery, party ---------- */
+  #board { background: rgba(10,14,24,.8); }
+  .bpanel { background: var(--panel); padding: 18px 22px; min-width: min(560px, 90vw); max-width: 92vw; box-shadow: 8px 8px 0 rgba(0,0,0,.3); border-top: 5px solid var(--yellow); }
+  .btitle { font-size: 20px; letter-spacing: 2px; margin-bottom: 10px; }
+  .brows { max-height: 52vh; overflow: auto; }
+  .brow { display: flex; align-items: center; gap: 12px; padding: 7px 4px; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 14px; }
+  .brow.me { background: rgba(255,91,31,.18); }
+  .bk { width: 26px; font-family: var(--num); font-size: 24px; color: var(--yellow); }
+  .bn { flex: 1; font-family: system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bc { font-size: 11px; opacity: .7; letter-spacing: 1px; }
+  .bt { font-family: var(--num); font-size: 24px; min-width: 110px; text-align: right; }
+  .bgh { border: 0; background: rgba(255,255,255,.12); font-size: 11px; padding: 6px 9px 4px; }
+  .bgh:hover { background: var(--orange); }
+  .bnote { font-family: system-ui, sans-serif; font-size: 13px; opacity: .8; margin: 10px 0 4px; line-height: 1.5; }
+  #pubName { width: 100%; box-sizing: border-box; font: 18px system-ui, sans-serif; padding: 10px; background: #0b1020; color: #fff; border: 2px solid rgba(255,255,255,.25); margin-top: 8px; user-select: text; -webkit-user-select: text; }
+  .gscroll { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 8px; width: 100%; }
+  .gcard { flex: 0 0 260px; }
+  .gbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tlb.on { background: #e3262f; }
+  #party { background: linear-gradient(90deg, rgba(10,14,24,.6), rgba(10,14,24,.2) 70%); }
+  .pwrap { position: absolute; top: 92px; left: max(4vw, 18px); right: max(4vw, 18px); bottom: 12px; overflow-y: auto; display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; }
+  .ppanel { background: var(--panel); padding: 16px 20px; width: min(380px, 88vw); box-shadow: 8px 8px 0 rgba(0,0,0,.3); border-top: 5px solid var(--orange); }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 14px; font-family: system-ui, sans-serif; }
+  .prow b { font-weight: 600; } .prow .tlb { margin: 0 0 0 auto; } .pst { margin-left: auto; font-size: 12px; opacity: .85; }
+  .plist2 { max-height: 40vh; overflow: auto; }
+  #party select { width: 100%; font: 15px system-ui, sans-serif; padding: 9px; background: #0b1020; color: #fff; border: 2px solid rgba(255,255,255,.25); }
+  #tags { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .ntag { position: absolute; transform: translate(-50%, -100%); background: rgba(13,18,30,.8); padding: 3px 9px 2px; font-size: 12px; letter-spacing: 1px; white-space: nowrap; border-bottom: 2px solid var(--orange); }
+
+  @media (max-width: 760px) {
+    #time { font-size: 46px; line-height: 46px; } #timerBox { width: 190px; margin-left: -95px; }
+    #speedNum { font-size: 64px; line-height: 52px; } #hint, .ehelp { display: none; }
+    #speedBox { bottom: 120px; } #palette { width: 190px; margin-top: 74px; } .piece { font-size: 10px; padding: 7px 5px 5px; }
+    #estatus { left: calc(max(2vw, 10px) + 202px); top: 74px; font-size: 11px; } .mbtn { min-width: 210px; }
+  }
+  @media (max-width: 700px) { #tracks .topbar h2 { display: none; } }
+  @media (max-height: 520px) {
+    /* HUD */
+    #time { font-size: 40px; line-height: 40px; padding-top: 5px; } #timerBox { width: 168px; margin-left: -84px; top: 10px; }
+    #trackLabel { top: 62px; font-size: 10px; } #split { top: 80px; font-size: 26px; line-height: 28px; }
+    #cpBox { top: 10px; left: 12px; padding: 4px 10px 2px; } #cpBox .lbl { font-size: 10px; } #cpNum { font-size: 26px; line-height: 24px; }
+    #cpDots i { width: 9px; height: 9px; margin-right: 4px; }
+    #targetBox { top: 50px; left: 12px; font-size: 10px; padding: 4px 10px 2px; } #targetBox b { font-size: 19px; }
+    #countdown { font-size: 130px; top: 46%; }
+    #tip { top: 116px; font-size: 14px; padding: 8px 16px 6px; } #tip .ticon { font-size: 18px; }
+    /* screens */
+    .topbar { top: 10px; } .topbar h2 { font-size: 21px; } .back { font-size: 13px; padding: 8px 14px 6px; }
+    .mbtn { font-size: 15px; padding: 7px 22px 5px; min-width: 210px; } .mbtn.primary { font-size: 22px; }
+    .mdesc { font-size: 12px; line-height: 1.35; } .mstat { margin-top: 8px; font-size: 10px; }
+    #worldTabs { top: 58px; } .wtab { font-size: 13px; padding: 8px 14px 6px; }
+    #condBar { top: 12px; right: 12px; } #condBar .seg { font-size: 10px; padding: 6px 7px 4px; } #condBar .cgap { width: 6px; }
+    #trackCards { bottom: 12px; gap: 12px; flex-wrap: nowrap; overflow-x: auto; padding: 4px 10px 10px 4px; }
+    #trackCards.tgrid { display: flex; max-width: none; }
+    .tcard { flex: 1 0 190px; padding: 10px 14px 10px; } .tnum { font-size: 30px; line-height: 26px; } .tname { font-size: 17px; margin: 2px 0 6px; }
+    .tbest { font-size: 24px; line-height: 24px; } .tmedals { font-size: 15px; } .tlock { margin-top: 8px; font-size: 11px; }
+    .gpanel { top: 56px; bottom: 10px; transform: skewX(-6deg); padding: 10px 18px; overflow-y: auto; }
+    .glabel { margin: 8px 0 5px; } #styleName { font-size: 22px; } .sw { width: 28px; height: 28px; } .note { margin-top: 8px; }
+    .dpanel { top: 56px; transform: none; } .dnum { font-size: 44px; } .ddate { margin: 4px 0 10px; } .card { padding: 10px 16px 10px; }
+    .chwrap { top: 58px; bottom: 10px; } .statbox { width: 220px; }
+    #palette { margin-top: 60px; width: 200px; gap: 4px; } .piece { font-size: 10px; padding: 7px 5px 5px; }
+    #estatus { left: calc(max(2vw, 10px) + 212px); top: 60px; font-size: 11px; } .ehelp { display: none; }
+    #editor { padding-bottom: 2px; } .ebar { gap: 6px; padding-top: 4px; } .ebar .btn2 { font-size: 12px; padding: 8px 11px 6px; } .ebar .bigbtn { font-size: 15px; padding: 8px 18px 6px; }
+    #editHint { font-size: 12px; } .timelineBar { padding: 3px 5px; }
+    .rptop { top: 8px; } #rpTitle { font-size: 18px; } .rphelp { display: none; } .rpbar { bottom: 8px; padding: 6px 10px; }
+    /* overlays */
+    .ptitle { font-size: 32px; margin-bottom: 8px; letter-spacing: 4px; }
+    .plist { gap: 7px; } .plist .mbtn { min-width: 240px; }
+    .spanel { padding: 10px 18px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; width: min(780px, 96vw); box-sizing: border-box; }
+    .spanel .snote { grid-column: 1 / -1; margin-top: 6px; } .spanel .longnote { display: none; } .spanel .srow input[type=range] { width: 130px; } .srow { padding: 4px 0; } .srow label { font-size: 12px; } .seg { padding: 7px 10px 5px; font-size: 12px; }
+    .finbtns { margin-top: 12px; gap: 10px; } .bigbtn { font-size: 18px; padding: 9px 24px 7px; } .btn2 { font-size: 14px; padding: 9px 16px 7px; }
+    .bpanel { padding: 12px 16px; } .brows { max-height: 46vh; } #photoImg { max-height: 56vh; }
+  }
+  @media (max-width: 560px) {
+    #editor .topbar { left: 10px; right: 10px; gap: 5px; } #editor .topbar h2 { display: none; }
+    #themeBtns { display: flex; overflow-x: auto; min-width: 0; touch-action: pan-x; }
+    #themeBtns .seg { padding-inline: 5px; font-size: 10px; }
+    #palette { width: 44vw; } #estatus { left: calc(44vw + 18px); }
+  }
+  @media (pointer: coarse) {
+    #palette .piece { min-height: 36px; } .trackToken, #appendMode, .ebar button { min-height: 44px; }
+  }
+</style>
+<link rel="stylesheet" href="ghost-hub.css">
+<link rel="stylesheet" href="race-menu.css">
+<link rel="stylesheet" href="race-select.css">
+<link rel="stylesheet" href="leaderboard.css">
+<link rel="stylesheet" href="ranked.css">
+<link rel="stylesheet" href="garage.css">
+<link rel="stylesheet" href="first-race.css">
+<link rel="stylesheet" href="results.css">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vig"></div>
+<div id="flash"></div>
+
+<!-- race HUD -->
+<div id="hud" class="hidden">
+  <div id="timerBox" class="sk"><div class="un" id="time">0:00.000</div></div>
+  <div id="trackLabel"></div>
+  <div id="split"><span class="un"></span></div>
+  <div id="cpBox" class="sk"><span class="un"><span class="lbl">CHECKPOINTS</span><span id="cpNum">0/0</span><span id="cpDots"></span></span></div>
+  <div id="targetBox" class="sk"><span class="un" id="target"></span></div>
+  <div id="rankedRaceInfo" class="hidden"><strong id="rankHudRival"></strong><span id="rankHudStatus"></span></div>
+  <div id="boostTag" class="sk"><span class="un">BOOST</span></div>
+  <div id="tip"></div>
+  <div id="speedBox"><div id="speedNum">0</div><div id="speedUnit">KM/H</div><div id="speedBar"></div></div>
+  <div id="hint">
+    <span class="kc">↑↓←→</span> drive &nbsp; <span class="kc">SPACE</span> drift &nbsp; <span class="kc">ENTER</span> last checkpoint &nbsp; <span class="kc">R</span> retry
+    &nbsp; <span class="kc">C</span> camera &nbsp; <span class="kc">ESC</span> pause &nbsp; <span class="kc">M</span> sound
+  </div>
+</div>
+<div id="countdown"></div>
+
+<!-- main menu -->
+<div id="menu" class="screen">
+  <div class="logo">
+    <div role="heading" aria-level="1" aria-label="Track Rush">
+      <div class="l1">TRACK</div>
+      <div class="row"><div class="stripes" aria-hidden="true"><i></i><i></i><i></i></div><div class="l2">RUSH</div></div>
+    </div>
+    <div class="tag">TIME TRIAL · EVERY MILLISECOND COUNTS</div>
+  </div>
+  <nav class="mbtns" aria-label="Game menu">
+    <button class="mbtn primary" data-act="play"><span class="un">PLAY</span></button>
+    <button class="mbtn" data-act="garage"><span class="un">GARAGE</span></button>
+    <button class="mbtn" data-act="editor"><span class="un">TRACK EDITOR</span></button>
+    <button class="mbtn" data-act="challenges"><span class="un">CHALLENGES</span></button>
+    <button class="mbtn" data-act="settings"><span class="un">SETTINGS</span></button>
+  </nav>
+  <div id="menuProgress"></div>
+  <button class="btn2 fsbtn" id="fsBtn" data-act="fullscreen"><span class="un">⛶ FULL SCREEN</span></button>
+</div>
+
+<!-- choose how to race -->
+<div id="modes" class="screen hidden" data-preview="campaign">
+  <div class="race-picker">
+    <header class="topbar chooser-header">
+      <button class="back" data-act="back"><span class="un">← BACK</span></button>
+      <div class="chooser-title">
+        <span class="race-stripes" aria-hidden="true"><i></i><i></i><i></i></span>
+        <h2 id="modesTitle" tabindex="-1">CHOOSE A <span>RACE</span></h2>
+      </div>
+    </header>
+    <section class="featured-track" aria-labelledby="featuredRaceName">
+      <img class="feature-map" src="neon-eight-route.png" width="360" height="160" alt="Neon Figure Eight course map">
+      <div class="featured-copy">
+        <h3 id="featuredRaceName">Neon Figure Eight</h3>
+        <p>Night City · 4 checkpoints</p>
+      </div>
+      <div class="featured-buttons">
+        <button class="drive-eight mode-entry" data-act="showcaseRace" data-preview-key="showcase" aria-label="Race Neon Figure Eight"><span class="un">RACE THIS TRACK</span></button>
+        <button class="open-ghost" data-act="ghostHub">Open a friend’s ghost</button>
+      </div>
+    </section>
+    <nav class="race-modes" aria-label="Race modes">
+      <button class="race-card mode-entry" data-act="campaign" data-preview-key="campaign">
+        <span class="mode-label">Campaign</span>
+        <span class="mode-description">Earn bronze to unlock the next track. Three bronzes open the next world.</span>
+        <span class="mode-stat" id="mCampaign"></span>
+      </button>
+      <button class="race-card mode-entry" id="mRankedCard" data-act="ranked" data-preview-key="ranked">
+        <span class="mode-label">Ranked</span>
+        <span class="mode-description">Race another driver head-to-head for stars and promotion.</span>
+        <span class="mode-stat" id="mRanked">5 placement races</span>
+      </button>
+      <button class="race-card mode-entry" id="mDailyCard" data-act="daily" data-preview-key="daily">
+        <span class="mode-label">Daily Track</span>
+        <span class="mode-description">A new track every day, the same for everyone.</span>
+        <span class="mode-stat" id="mDaily"><span id="previewDailyCourse"></span> · <span id="previewDailyName"></span><span id="mDailyBest"></span></span>
+      </button>
+      <button class="race-card mode-entry" id="mPartyCard" data-act="party" data-preview-key="party">
+        <span class="mode-label">Party Race</span>
+        <span class="mode-description">Choose a track with friends and race together live.</span>
+        <span class="mode-stat" id="mParty"></span>
+      </button>
+      <button class="race-card mode-entry" id="mCommunityCard" data-act="community" data-preview-key="community">
+        <span class="mode-label">Community</span>
+        <span class="mode-description">Race tracks built by players in the editor.</span>
+        <span class="mode-stat" id="mCommunity"></span>
+      </button>
+      <button class="race-card mode-entry" data-act="training" data-preview-key="training">
+        <span class="mode-label">Training</span>
+        <span class="mode-description">Practice a drift, a jump and a full loop.</span>
+        <span class="mode-stat" id="mTraining"></span>
+      </button>
+    </nav>
+  </div>
+</div>
+
+<!-- track select -->
+<div id="tracks" class="screen hidden">
+  <div class="topbar"><button class="back" data-act="back"><span class="un">← BACK</span></button><h2 id="tracksTitle">CHOOSE A TRACK</h2></div>
+  <div id="worldTabs"></div>
+  <div id="condBar"></div>
+  <details id="communityImport" class="hidden">
+    <summary>Race a track code</summary>
+    <form id="communityRaceForm">
+      <label for="communityCode">Track code</label>
+      <textarea id="communityCode" rows="2" maxlength="6000" spellcheck="false" placeholder="Paste a shared course code"></textarea>
+      <div><label for="communityWorld">World</label> <select id="communityWorld"><option value="valley">Green Valley</option><option value="desert">Desert Canyon</option><option value="city">Night City</option><option value="snow">Snow Peaks</option></select></div>
+      <button class="bigbtn"><span class="un">RACE CODE ▶</span></button>
+      <span id="communityCodeStatus" role="status"></span>
+    </form>
+  </details>
+  <div id="trackCards"></div>
+</div>
+
+<!-- garage -->
+<div id="garage" class="screen hidden" aria-labelledby="garageTitle">
+  <div class="topbar"><button class="back" data-act="back"><span class="un">← BACK</span></button><h2 id="garageTitle" tabindex="-1">GARAGE</h2></div>
+  <div class="garage-wallet"><span class="garage-coin" aria-hidden="true"></span><strong id="garageBalance">–</strong> RUSH COINS</div>
+  <section class="garage-bench" id="garageBench" aria-label="Garage controls">
+    <nav id="garageTabs" aria-label="Garage sections">
+      <button data-garage-page="body" aria-pressed="true">Car</button><button data-garage-page="livery" aria-pressed="false">Customize</button><button data-garage-page="shop" aria-pressed="false">Shop</button><button data-garage-page="crates" aria-pressed="false">Packs</button>
+    </nav>
+    <div class="garage-scroll">
+      <div id="garageBody">
+        <div class="garage-meta"><span id="className"></span><span id="garageBodyState"></span></div>
+        <div class="garage-select"><button id="stylePrev" aria-label="Previous car">‹</button><h3 id="styleName">COMET</h3><button id="styleNext" aria-label="Next car">›</button></div>
+        <div id="garageLineup" role="group" aria-label="Choose a car"></div>
+        <p id="classText"></p><div id="classStats"></div>
+        <button id="garageBodyPack" class="garage-link hidden">View Body Pack</button>
+        <p id="rewardCount"></p>
+      </div>
+      <div id="garageLivery" class="hidden">
+        <h3>Customize</h3>
+        <details class="garage-identity"><summary>Driver nametag</summary>
+          <label>Nametag<select id="garageTag"></select></label>
+          <label>Nametag color<select id="garageTagColor"></select></label>
+        </details>
+        <div class="garage-label" id="gradientsTitle">Gradients</div><div id="gradients" class="garage-paints" role="group" aria-labelledby="gradientsTitle"></div>
+        <div class="garage-label" id="solidsTitle">Solid colors</div><div id="paints" class="garage-paints" role="group" aria-labelledby="solidsTitle"></div>
+        <div class="garage-label">Stripes</div><div id="accents" class="swatches" role="group" aria-label="Stripe color"></div>
+        <div class="garage-label">Wheels</div><div id="wheels" class="swatches" role="group" aria-label="Wheels"></div>
+        <div class="garage-label">Decal</div><div id="stickers" class="stickers" role="group" aria-label="Decal"></div>
+      </div>
+      <div id="garageShop" class="hidden">
+        <h3>Parts &amp; nametags</h3>
+        <div id="garageStock" role="group" aria-label="Preview a shop item"></div>
+      </div>
+      <div id="garageCrates" class="hidden">
+        <div id="crateBrowse">
+          <div id="crateSwitch" role="group" aria-label="Choose a pack"></div>
+          <p id="cratePool"></p><p id="crateCount"></p>
+          <div class="garage-label">Next item odds</div>
+          <div id="crateOdds" aria-label="Chances for your next opening"></div>
+          <details id="crateListing"><summary>Contents &amp; collection</summary>
+            <button id="crateOwned" class="garage-link" aria-pressed="false">Owned only</button>
+            <div id="crateContents" role="group" aria-label="Preview a pack item"></div>
+          </details>
+        </div>
+        <div id="crateInspect" class="hidden">
+          <span class="crate-box" aria-hidden="true"></span>
+          <div id="crateKicker"></div><h3 id="crateRevealName" tabindex="-1" aria-describedby="crateKicker crateDetail"></h3><p id="crateDetail"></p>
+          <div class="crate-actions"><button id="crateEquip"></button><button id="crateContinue" class="garage-link"></button></div>
+        </div>
+      </div>
+    </div>
+    <div id="garagePurchase" class="hidden"><div id="garageSelected"></div><p id="garagePrice"></p><button id="garageBuy"></button></div>
+    <div id="crateFooter" class="hidden"><p id="crateFunds"></p><button id="garageOpenCrate"></button></div>
+    <div id="garageFeedback" role="status" aria-live="polite"></div>
+  </section>
+  <div class="garage-view">
+    <div id="garagePreviewTag" class="hidden"></div>
+    <div class="garage-orbit" role="group" aria-label="Rotate car preview"><button id="garageOrbitLeft" aria-label="Rotate car left">‹</button><span>VIEW</span><button id="garageOrbitRight" aria-label="Rotate car right">›</button></div>
+  </div>
+</div>
+
+<!-- builder access -->
+<div id="studio" class="screen hidden">
+  <div class="studio-shell">
+    <button class="back" data-act="studioBack"><span class="un">← BACK</span></button>
+    <main class="studio-panel" aria-labelledby="studioTitle">
+      <h2 id="studioTitle" tabindex="-1">TRACK STUDIO</h2>
+      <p id="studioIntro">Build and test courses with a private builder invite.</p>
+      <form id="studioAccessForm" hidden>
+        <label for="studioMethod">Access method</label>
+        <select id="studioMethod"><option value="redeem">Tester invite</option><option value="claim">Owner setup key</option></select>
+        <label for="studioCredential" id="studioCredentialLabel">Private invite code</label>
+        <input id="studioCredential" type="password" maxlength="256" spellcheck="false" autocomplete="off" autocapitalize="none" required>
+        <button class="bigbtn"><span class="un" id="studioAccessAction">REDEEM INVITE</span></button>
+      </form>
+      <section id="studioAdmin" hidden aria-label="Builder access">
+        <button class="bigbtn" id="studioInvite"><span class="un">CREATE TESTER INVITE</span></button>
+        <div id="studioTokenBox" hidden><label for="studioToken">Single-use invite · expires in 24 hours</label>
+          <input id="studioToken" type="text" readonly autocomplete="off" spellcheck="false">
+          <button class="btn2" id="studioCopy"><span class="un">COPY INVITE</span></button></div>
+        <h3>Builders</h3><ul id="studioMembers"></ul>
+        <h3>Pending invites</h3><ul id="studioInvites"></ul>
+      </section>
+      <p id="studioStatus" role="status" aria-live="polite"></p>
+      <button class="btn2" id="studioRetry" hidden><span class="un">CHECK CONNECTION</span></button>
+      <button class="btn2" data-act="community" id="studioBrowse"><span class="un">RACE COMMUNITY TRACKS</span></button>
+    </main>
+  </div>
+</div>
+
+<!-- track editor -->
+<div id="editor" class="screen hidden">
+  <div class="topbar"><button class="back" data-act="back"><span class="un">← MENU</span></button><h2>TRACK EDITOR</h2><button class="btn2" data-act="studioManage" id="studioManage" hidden><span class="un">BUILDER ACCESS</span></button><div id="themeBtns"></div></div>
+  <section id="pieceDrawer" aria-label="Piece palette">
+    <div id="paletteGroups" role="group" aria-label="Piece categories">
+      <button data-group="road" aria-pressed="true">Road</button><button data-group="stunts" aria-pressed="false">Stunts</button>
+      <button data-group="scenery" aria-pressed="false">Scenery</button><button data-group="tools" aria-pressed="false">Tools</button>
+    </div>
+    <div id="drawerScroll">
+      <div id="palette" role="group" aria-label="Road pieces"></div>
+      <div id="editorUtilities" hidden aria-label="Course tools">
+    <button class="btn2" id="viewBtn" data-act="view"><span class="un">VIEW ALL</span></button>
+    <button class="btn2" data-act="copy"><span class="un">COPY CODE</span></button>
+    <button class="btn2" data-act="load"><span class="un">LOAD CODE</span></button>
+    <button class="btn2" id="clearBtn" data-act="clear"><span class="un">CLEAR</span></button>
+      </div>
+    </div>
+  </section>
+  <div id="estatus"></div>
+  <div class="ehelp">Drag to turn the camera, scroll to zoom.<br>Palette keys place pieces · Backspace undo · Enter test drive</div>
+  <div id="editorDock">
+  <div class="timelineBar">
+    <p id="editHint" role="status"></p>
+    <div class="timelineRow">
+      <button id="appendMode" data-act="editorAppend" aria-pressed="true">+ APPEND</button>
+      <div id="pieceList" role="group" aria-label="Course pieces, in order"></div>
+    </div>
+  </div>
+  <div class="ebar">
+    <button class="bigbtn" data-act="test"><span class="un">TEST DRIVE ▶</span></button>
+    <button class="btn2" id="testHereBtn" data-act="testHere"><span class="un">▶ FROM HERE</span></button>
+    <button class="btn2 hidden" id="publishBtn" data-act="publish"><span class="un">PUBLISH</span></button>
+    <button class="btn2" id="undoBtn" data-act="undo"><span class="un">↶ UNDO</span></button>
+    <button class="btn2" id="redoBtn" data-act="redo"><span class="un">↷ REDO</span></button>
+  </div>
+  </div>
+</div>
+
+<!-- daily track -->
+<div id="daily" class="screen hidden">
+  <div class="topbar"><button class="back" data-act="back"><span class="un">← BACK</span></button><h2>DAILY TRACK</h2></div>
+  <div class="dpanel">
+    <div class="dnum" id="dNum">DAILY #1</div>
+    <div class="ddate" id="dDate"></div>
+    <div class="card dcard">
+      <div class="t1">A NEW TRACK EVERY DAY · SAME FOR EVERYONE</div>
+      <div id="dMedals"></div>
+      <div class="pb">Your best today <b id="dBest">—</b></div>
+    </div>
+    <div class="dstreak" id="dStreak"></div>
+    <div class="finbtns" style="justify-content:flex-start">
+      <button class="bigbtn" data-act="dailyGo"><span class="un">RACE ▶</span></button>
+      <button class="btn2" id="dBoardBtn" data-act="dailyBoard"><span class="un">LEADERBOARD</span></button>
+      <button class="btn2" data-act="share"><span class="un">COPY RESULT</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- challenges and stats -->
+<div id="challenges" class="screen hidden">
+  <div class="topbar"><button class="back" data-act="back"><span class="un">← BACK</span></button><h2>CHALLENGES</h2></div>
+  <div class="chwrap"><div class="chgoals"><div class="chwallet">Challenge coins <b id="chBalance" aria-live="polite">…</b></div><div id="chList"></div></div><div class="statbox"><div class="glabel">YOUR STATS</div><div id="statList"></div></div></div>
+</div>
+
+<!-- replay and photo mode -->
+<div id="replay" class="screen hidden">
+  <div class="rptop"><span id="rpTitle" tabindex="-1">REPLAY</span><span class="rphelp">SPACE play/pause · ← → skip · C camera · P photo · H hide · ESC exit</span></div>
+  <div class="rpbar">
+    <button class="btn2" id="rpRestartBtn" data-act="rpRestart" aria-label="Restart replay"><span class="un">⏮</span></button>
+    <button class="btn2" id="rpPlayBtn" data-act="rpPlay"><span class="un">❚❚</span></button>
+    <input type="range" id="rpTimeline" min="0" max="1000" value="0" aria-label="Replay position">
+    <span id="rpTime"></span>
+    <button class="btn2" id="rpSpeedBtn" data-act="rpSpeed"><span class="un">1x</span></button>
+    <div id="rpCams"></div>
+    <button class="btn2" data-act="rpHide"><span class="un">HIDE UI</span></button>
+    <button class="bigbtn" data-act="rpShot"><span class="un">📷 PHOTO</span></button>
+    <button class="btn2" data-act="rpExit"><span class="un">EXIT</span></button>
+  </div>
+</div>
+
+<!-- party race (online) -->
+<div id="party" class="screen hidden"></div>
+
+<div id="ranked" class="screen hidden">
+  <header class="topbar"><button class="back" id="rankBack"><span class="un">← BACK</span></button><h2 id="rankTitle" tabindex="-1">RANKED RACING</h2></header>
+  <div class="rank-layout">
+    <section class="rank-panel rank-license" aria-labelledby="rankName">
+      <p class="rank-caption" id="rankProfileLabel">YOUR RANK</p>
+      <h3 id="rankName">Loading rank…</h3>
+      <div id="rankPips" aria-hidden="true"></div>
+      <p id="rankProgress"></p>
+      <p id="rankHistory"></p>
+      <details id="rankLadder"><summary>Rank ladder</summary>
+        <p>Aluminium → Bronze → Silver → Gold → Platinum → Champion</p>
+        <p>Each tier has divisions III, II and I. A win earns one star. Three stars promote you. A loss costs one star. Lose at zero and you drop a division, down to Aluminium III. Stars are uncapped in Champion I.</p>
+        <table><caption>Starting division after five placements</caption><thead><tr><th scope="col">Record</th><th scope="col">Division</th></tr></thead><tbody id="rankPlacementTable"></tbody></table>
+      </details>
+    </section>
+    <section class="rank-panel rank-match" aria-labelledby="rankStatus">
+      <h3 id="rankStatus" tabindex="-1" role="status" aria-live="polite">Connecting…</h3>
+      <p id="rankDescription"></p>
+      <p id="rankClock" class="hidden"></p>
+      <div id="rankMatch" class="hidden">
+        <h4 id="rankTrack"></h4>
+        <ul id="rankDrivers"></ul>
+        <p id="rankChange"></p>
+      </div>
+      <p id="rankServerHelp" class="hidden">To race Ranked on your own computer, run <code>npm run dev</code> in the game folder with Node.js 24 or later, then open the address it prints. Both drivers must connect to the same server.</p>
+      <p id="rankError" role="status" aria-live="polite"></p>
+      <div class="rank-actions">
+        <button class="bigbtn hidden" id="rankJoin"><span class="un">FIND OPPONENT</span></button>
+        <button class="btn2 hidden" id="rankCancel"><span class="un">CANCEL SEARCH</span></button>
+        <button class="bigbtn hidden" id="rankAck"><span class="un">BACK TO RANKED</span></button>
+        <button class="btn2 hidden" id="rankLeave"><span class="un">FORFEIT MATCH</span></button>
+        <button class="btn2 hidden" id="rankRetry"><span class="un">RECONNECT</span></button>
+        <button class="rank-solo hidden" id="rankSolo">Play solo campaign</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="rankConfirm" class="hidden" role="alertdialog" aria-modal="true" aria-labelledby="rankConfirmTitle" aria-describedby="rankConfirmText">
+  <div class="rank-panel">
+    <h3 id="rankConfirmTitle">Forfeit this match?</h3>
+    <p id="rankConfirmText">The race clock is running. Your opponent can still finish and claim the win.</p>
+    <div class="rank-actions">
+      <button class="bigbtn" id="rankContinue"><span class="un">KEEP RACING</span></button>
+      <button class="btn2" id="rankForfeit"><span class="un">FORFEIT MATCH</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- overlays -->
+<div id="pause" class="overlay hidden">
+  <div class="ptitle">PAUSED</div>
+  <div class="plist">
+    <button class="mbtn primary" data-act="resume"><span class="un">RESUME</span></button>
+    <button class="mbtn" data-act="restart"><span class="un">RESTART</span></button>
+    <button class="mbtn" data-act="photo"><span class="un">📷 PHOTO MODE</span></button>
+    <button class="mbtn" data-act="pset"><span class="un">SETTINGS</span></button>
+    <button class="mbtn" id="pauseQuit" data-act="quit"><span class="un">QUIT TO TRACKS</span></button>
+  </div>
+</div>
+<div id="settings" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="ptitle" id="settingsTitle" tabindex="-1">SETTINGS</div>
+  <div class="spanel">
+    <div class="nameRow">
+      <label for="setName">USERNAME</label>
+      <div class="nameFields">
+        <input id="setName" type="text" placeholder="Choose a racing name" autocomplete="nickname" enterkeyhint="done" spellcheck="false" aria-describedby="nameHint nameStatus">
+        <button id="saveName" type="button">Save name</button>
+      </div>
+      <p id="nameHint">Shown on leaderboards and shared ghosts. Up to 16 characters.</p>
+      <p id="nameStatus" role="status" aria-live="polite"></p>
+    </div>
+    <div class="srow"><label>GRAPHICS</label><div id="set_quality"></div></div>
+    <div class="srow"><label>CAMERA</label><div id="set_camera"></div></div>
+    <div class="srow"><label>GHOST CAR</label><div id="set_ghost"></div></div>
+    <div class="srow"><label>SPEED</label><div id="set_units"></div></div>
+    <div class="srow touchonly"><label>TOUCH STEERING</label><div id="set_touchSteer"></div></div>
+    <div class="srow touchonly"><label>AUTO GAS</label><div id="set_autoGas"></div></div>
+    <div class="srow"><label>SOUND</label><input id="set_volume" type="range" min="0" max="100"></div>
+    <div class="srow"><label>MUSIC</label><input id="set_music" type="range" min="0" max="100"></div>
+    <div class="snote" id="qualityNote"></div>
+    <div class="snote longnote">High graphics turns on sun shadows and more snow and dust. Use Low if the game feels slow.<br>Press C while driving to switch camera.</div>
+    <div class="snote touchonly">Slider: put your thumb on the left pad and slide it to steer. Auto gas: the car speeds up by itself, you only steer and brake.</div>
+    <div class="snote padnote" id="padStatus"></div>
+    <div class="snote padnote">Controller: right trigger gas · left trigger brake · stick steer · A drift · X checkpoint · Y retry · Start pause</div>
+  </div>
+  <div class="finbtns"><button class="bigbtn" id="settingsDone"><span class="un">DONE</span></button></div>
+</div>
+<div id="finish" class="overlay hidden">
+  <section id="finishSheet" tabindex="-1" aria-labelledby="finishHeading finTime finMedal">
+    <h2 id="finishHeading">Finish time</h2>
+    <div id="finTime">0:00.000</div>
+    <div id="finAward"><div id="finMedal"></div><span id="finMedalGap"></span></div>
+    <div id="finPB"></div>
+    <div id="finDriverTag"></div>
+    <div class="finish-primary">
+      <button id="retryBtn" data-act="retry"><span>RETRY · R</span></button>
+      <button class="hidden" id="nextBtn" data-act="next"><span>NEXT TRACK · N</span></button>
+    </div>
+    <div id="finSector"></div>
+    <div id="finUnlock"></div>
+    <div class="finish-tools">
+      <button data-act="replay"><span>▶ REPLAY · V</span></button>
+      <button class="hidden" id="ghostShareBtn" data-act="shareGhost"><span>BEAT MY TIME</span></button>
+      <button class="hidden" id="shareBtn" data-act="share"><span>COPY RESULT</span></button>
+      <button id="finMenuBtn" data-act="quit"><span>TRACKS · ESC</span></button>
+    </div>
+  </section>
+</div>
+<div id="codeBox" class="overlay hidden">
+  <div class="ptitle" style="font-size:40px" id="codeTitle">TRACK CODE</div>
+  <textarea id="codeText" spellcheck="false"></textarea>
+  <div id="codeErr"></div>
+  <div class="finbtns" style="margin-top:6px">
+    <button class="bigbtn" id="codeLoadBtn" data-act="codeLoad"><span class="un">LOAD THIS TRACK</span></button>
+    <button class="btn2" data-act="codeClose"><span class="un">CLOSE</span></button>
+  </div>
+</div>
+
+<div id="photoBox" class="overlay hidden">
+  <div class="ptitle" style="font-size:36px">YOUR PHOTO</div>
+  <img id="photoImg" alt="Photo from the game">
+  <div class="snote">Right-click the picture (or press and hold on a phone) and choose Save image.</div>
+  <div class="finbtns"><button class="bigbtn" data-act="photoClose"><span class="un">CLOSE</span></button></div>
+</div>
+<div id="board" class="overlay hidden"></div>
+<div id="ghostHub" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ghostTitle">
+  <div class="ghost-panel">
+    <button type="button" class="btn2 ghost-back" data-act="ghostBack"><span class="un">← BACK</span></button>
+    <h2 id="ghostTitle">Beat my ghost</h2>
+    <section id="ghostHome">
+      <h3>Neon Figure Eight</h3>
+      <p>Run beneath the Night City overpass, climb onto the bridge, then jump the road you came in on.</p>
+      <div class="ghost-actions">
+        <button class="bigbtn" data-act="showcaseRace"><span class="un">RACE THE TRACK ▶</span></button>
+        <button class="btn2" data-act="showcaseEdit"><span class="un">EDIT A COPY</span></button>
+      </div>
+      <label for="ghostImport">Have a challenge from a friend?</label>
+      <textarea id="ghostImport" rows="2" maxlength="250000" placeholder="Paste the challenge link or code" spellcheck="false"></textarea>
+      <button class="btn2" data-act="ghostImport"><span class="un">OPEN CHALLENGE</span></button>
+    </section>
+    <section id="ghostPreview" class="hidden">
+      <p id="ghostChallenger"></p>
+      <div class="ghost-time" id="ghostTargetTime"></div>
+      <p id="ghostDetails"></p>
+      <button class="bigbtn" id="ghostGo" data-act="ghostGo"><span class="un">RACE GHOST ▶</span></button>
+    </section>
+    <section id="ghostExport" class="hidden">
+      <p id="ghostRunInfo"></p>
+      <label for="ghostDriver">Your racing name</label>
+      <input type="text" id="ghostDriver" placeholder="Racer" autocomplete="off" spellcheck="false">
+      <div class="ghost-actions"><button class="bigbtn" id="ghostMake" data-act="ghostMake"><span class="un">CREATE CHALLENGE</span></button></div>
+      <div id="ghostOutputWrap" class="hidden">
+        <label id="ghostOutputLabel" for="ghostOutput">Challenge link</label>
+        <textarea id="ghostOutput" rows="2" readonly spellcheck="false"></textarea>
+        <button class="btn2" id="ghostCopy" data-act="ghostCopy"><span class="un">COPY</span></button>
+        <button class="btn2 hidden" id="ghostPortable" data-act="ghostPortable"><span class="un">USE PORTABLE CODE</span></button>
+      </div>
+    </section>
+    <p id="ghostStatus" role="status" aria-live="polite"></p>
+  </div>
+</div>
+
+<div id="touch">
+  <button id="tLeft" aria-label="Steer left">◀</button>
+  <button id="tRight" aria-label="Steer right">▶</button>
+  <div id="tSteerPad"><span class="ar l">◀</span><span class="ar r">▶</span><div id="tKnob"></div></div>
+  <button id="tBrake">BRAKE</button>
+  <button id="tGas">GAS</button>
+  <button id="tDrift">DRIFT</button>
+  <button id="tCp" class="small" aria-label="Back to last checkpoint">↺</button>
+  <button id="tPause" class="small" aria-label="Pause">❚❚</button>
+</div>
+<div id="tags"></div>
+<div id="toast"></div>
+<div id="msg"></div>
+<div id="rotate">
+  <div class="ricon">📱 ↻</div>
+  <div class="ptitle">TURN YOUR PHONE SIDEWAYS</div>
+  <div class="bnote">Track Rush is made for landscape. Turn your phone to play.</div>
+  <button class="btn2" data-act="rotateOk"><span class="un">CONTINUE ANYWAY</span></button>
+</div>
+
+<script src="js/collection.js"></script>
+<script src="js/core.js"></script>
+<script src="js/ranked-sim.js"></script>
+<script src="js/worlds.js"></script>
+<script src="js/ghost-link.js"></script>
+<script src="js/render.js"></script>
+<script src="js/economy.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ranked-race.js"></script>
+<script src="js/backend.js"></script>
+<script src="js/online.js"></script>
+<script src="js/ghost-hub.js"></script>
+<script src="js/ranked-rules.js"></script>
+<script src="js/ranked-ui.js"></script>
+<script src="js/studio-ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+rules_version = '2';
+// Track Rush leaderboard rules for Firebase (Firestore Database -> Rules -> paste -> Publish).
+// Players have no login, so anyone may post. These rules keep the data in the shapes the game writes,
+// cap sizes, block deletes and block every other path. They do not expire.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // One document per player: best times (t), likes and the racing name.
+    match /scores/{player} {
+      allow read: if true;
+      allow create, update: if request.resource.data.size() <= 20
+        && (!('t' in request.resource.data) || request.resource.data.t is map)
+        && (!('likes' in request.resource.data) || request.resource.data.likes is map)
+        && (!('racingName' in request.resource.data)
+            || (request.resource.data.racingName is string && request.resource.data.racingName.size() <= 64));
+      allow delete: if false;
+    }
+
+    // Racing names shown on the leaderboard.
+    match /players/{player} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['name'])
+        && 'name' in request.resource.data && request.resource.data.name is string && request.resource.data.name.size() <= 64;
+      allow delete: if false;
+    }
+
+    // Ghost replays (f = recorded positions) and challenge links (token).
+    match /ghosts/{player}/g/{key} {
+      allow read: if true;
+      allow create, update: if ('f' in request.resource.data
+            && request.resource.data.f is list && request.resource.data.f.size() <= 15000)
+        || ('token' in request.resource.data
+            && request.resource.data.token is string && request.resource.data.token.size() <= 180000);
+      allow delete: if false;
+    }
+  }
+}

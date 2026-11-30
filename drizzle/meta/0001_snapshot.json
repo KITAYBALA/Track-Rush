@@ -1,0 +1,875 @@
+{
+  "id": "67fb6695-b53b-46c1-8b68-c1e7b8962ffe",
+  "prevId": "4f1da13c-34bc-4d88-a035-27039e2d8fc1",
+  "version": "6",
+  "dialect": "sqlite",
+  "tables": {
+    "ranked_players": {
+      "name": "ranked_players",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "credential": {
+          "autoincrement": false,
+          "name": "credential",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "autoincrement": false,
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rank": {
+          "autoincrement": false,
+          "name": "rank",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wins": {
+          "default": 0,
+          "autoincrement": false,
+          "name": "wins",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "losses": {
+          "default": 0,
+          "autoincrement": false,
+          "name": "losses",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "draws": {
+          "default": 0,
+          "autoincrement": false,
+          "name": "draws",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "current_match": {
+          "autoincrement": false,
+          "name": "current_match",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_track": {
+          "autoincrement": false,
+          "name": "last_track",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {},
+      "foreignKeys": {},
+      "uniqueConstraints": {
+        "ranked_players_credential_unique": {
+          "name": "ranked_players_credential_unique",
+          "columns": [
+            "credential"
+          ]
+        }
+      },
+      "checkConstraints": {}
+    },
+    "ranked_queue": {
+      "name": "ranked_queue",
+      "columns": {
+        "pid": {
+          "autoincrement": false,
+          "name": "pid",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "joined": {
+          "autoincrement": false,
+          "name": "joined",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen": {
+          "autoincrement": false,
+          "name": "seen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {
+        "ranked_queue_seen": {
+          "name": "ranked_queue_seen",
+          "columns": [
+            "seen"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "ranked_queue_pid_ranked_players_id_fk": {
+          "name": "ranked_queue_pid_ranked_players_id_fk",
+          "tableFrom": "ranked_queue",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "pid"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "ranked_matches": {
+      "name": "ranked_matches",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "a": {
+          "autoincrement": false,
+          "name": "a",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "b": {
+          "autoincrement": false,
+          "name": "b",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "course": {
+          "autoincrement": false,
+          "name": "course",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start": {
+          "autoincrement": false,
+          "name": "start",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deadline": {
+          "autoincrement": false,
+          "name": "deadline",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settled": {
+          "autoincrement": false,
+          "name": "settled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decisive": {
+          "default": 0,
+          "autoincrement": false,
+          "name": "decisive",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {
+        "ranked_matches_pair": {
+          "name": "ranked_matches_pair",
+          "columns": [
+            "a",
+            "b",
+            "settled"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "ranked_matches_b_ranked_players_id_fk": {
+          "name": "ranked_matches_b_ranked_players_id_fk",
+          "tableFrom": "ranked_matches",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "b"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ranked_matches_a_ranked_players_id_fk": {
+          "name": "ranked_matches_a_ranked_players_id_fk",
+          "tableFrom": "ranked_matches",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "a"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "ranked_matches_check_1": {
+          "name": "ranked_matches_check_1",
+          "value": "a < b"
+        }
+      }
+    },
+    "ranked_entries": {
+      "name": "ranked_entries",
+      "columns": {
+        "mid": {
+          "autoincrement": false,
+          "name": "mid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pid": {
+          "autoincrement": false,
+          "name": "pid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "autoincrement": false,
+          "name": "attempt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "autoincrement": false,
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "autoincrement": false,
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "steps": {
+          "default": 0,
+          "autoincrement": false,
+          "name": "steps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finish": {
+          "autoincrement": false,
+          "name": "finish",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seen": {
+          "autoincrement": false,
+          "name": "seen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checkpoints": {
+          "default": 0,
+          "autoincrement": false,
+          "name": "checkpoints",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pose": {
+          "autoincrement": false,
+          "name": "pose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "simulation": {
+          "autoincrement": false,
+          "name": "simulation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "result": {
+          "autoincrement": false,
+          "name": "result",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "compositePrimaryKeys": {
+        "ranked_entries_mid_pid_pk": {
+          "columns": [
+            "mid",
+            "pid"
+          ],
+          "name": "ranked_entries_mid_pid_pk"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ranked_entries_pid_ranked_players_id_fk": {
+          "name": "ranked_entries_pid_ranked_players_id_fk",
+          "tableFrom": "ranked_entries",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "pid"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ranked_entries_mid_ranked_matches_id_fk": {
+          "name": "ranked_entries_mid_ranked_matches_id_fk",
+          "tableFrom": "ranked_entries",
+          "tableTo": "ranked_matches",
+          "columnsFrom": [
+            "mid"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "ranked_inputs": {
+      "name": "ranked_inputs",
+      "columns": {
+        "mid": {
+          "autoincrement": false,
+          "name": "mid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pid": {
+          "autoincrement": false,
+          "name": "pid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first": {
+          "autoincrement": false,
+          "name": "first",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inputs": {
+          "autoincrement": false,
+          "name": "inputs",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {
+        "ranked_inputs_mid_pid_first_pk": {
+          "columns": [
+            "mid",
+            "pid",
+            "first"
+          ],
+          "name": "ranked_inputs_mid_pid_first_pk"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ranked_inputs_mid_pid_ranked_entries_mid_pid_fk": {
+          "name": "ranked_inputs_mid_pid_ranked_entries_mid_pid_fk",
+          "tableFrom": "ranked_inputs",
+          "tableTo": "ranked_entries",
+          "columnsFrom": [
+            "mid",
+            "pid"
+          ],
+          "columnsTo": [
+            "mid",
+            "pid"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "ranked_guard": {
+      "name": "ranked_guard",
+      "columns": {
+        "ok": {
+          "autoincrement": false,
+          "name": "ok",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {},
+      "foreignKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "ranked_conflict": {
+          "name": "ranked_conflict",
+          "value": "ok = 1"
+        }
+      }
+    },
+    "ranked_rates": {
+      "name": "ranked_rates",
+      "columns": {
+        "subject": {
+          "autoincrement": false,
+          "name": "subject",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "bucket": {
+          "autoincrement": false,
+          "name": "bucket",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "autoincrement": false,
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {},
+      "foreignKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "studio_owner": {
+      "name": "studio_owner",
+      "columns": {
+        "slot": {
+          "autoincrement": false,
+          "name": "slot",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "pid": {
+          "autoincrement": false,
+          "name": "pid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claimed": {
+          "autoincrement": false,
+          "name": "claimed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "studio_owner_pid_ranked_players_id_fk": {
+          "name": "studio_owner_pid_ranked_players_id_fk",
+          "tableFrom": "studio_owner",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "pid"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "studio_owner_pid_unique": {
+          "name": "studio_owner_pid_unique",
+          "columns": [
+            "pid"
+          ]
+        }
+      },
+      "checkConstraints": {
+        "studio_owner_slot_check": {
+          "name": "studio_owner_slot_check",
+          "value": "slot=1"
+        }
+      }
+    },
+    "studio_testers": {
+      "name": "studio_testers",
+      "columns": {
+        "pid": {
+          "autoincrement": false,
+          "name": "pid",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "granted_by": {
+          "autoincrement": false,
+          "name": "granted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "granted": {
+          "autoincrement": false,
+          "name": "granted",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "studio_testers_granted_by_ranked_players_id_fk": {
+          "name": "studio_testers_granted_by_ranked_players_id_fk",
+          "tableFrom": "studio_testers",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "granted_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "studio_testers_pid_ranked_players_id_fk": {
+          "name": "studio_testers_pid_ranked_players_id_fk",
+          "tableFrom": "studio_testers",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "pid"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "studio_invites": {
+      "name": "studio_invites",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "digest": {
+          "autoincrement": false,
+          "name": "digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issuer": {
+          "autoincrement": false,
+          "name": "issuer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires": {
+          "autoincrement": false,
+          "name": "expires",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked": {
+          "autoincrement": false,
+          "name": "revoked",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "used_by": {
+          "autoincrement": false,
+          "name": "used_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "used": {
+          "autoincrement": false,
+          "name": "used",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "studio_invites_used_by_ranked_players_id_fk": {
+          "name": "studio_invites_used_by_ranked_players_id_fk",
+          "tableFrom": "studio_invites",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "used_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "studio_invites_issuer_ranked_players_id_fk": {
+          "name": "studio_invites_issuer_ranked_players_id_fk",
+          "tableFrom": "studio_invites",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "issuer"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "studio_invites_digest_unique": {
+          "name": "studio_invites_digest_unique",
+          "columns": [
+            "digest"
+          ]
+        }
+      },
+      "checkConstraints": {}
+    },
+    "studio_tracks": {
+      "name": "studio_tracks",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "owner_id": {
+          "autoincrement": false,
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "legacy_uid": {
+          "autoincrement": false,
+          "name": "legacy_uid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "author_name": {
+          "autoincrement": false,
+          "name": "author_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "autoincrement": false,
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "world": {
+          "autoincrement": false,
+          "name": "world",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code": {
+          "autoincrement": false,
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "medals": {
+          "autoincrement": false,
+          "name": "medals",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "author": {
+          "autoincrement": false,
+          "name": "author",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ghost": {
+          "autoincrement": false,
+          "name": "ghost",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created": {
+          "autoincrement": false,
+          "name": "created",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated": {
+          "autoincrement": false,
+          "name": "updated",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "autoincrement": false,
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "studio_track_order": {
+          "name": "studio_track_order",
+          "columns": [
+            "updated",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "studio_track_layout": {
+          "name": "studio_track_layout",
+          "columns": [
+            "owner_id",
+            "world",
+            "code"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "studio_tracks_owner_id_ranked_players_id_fk": {
+          "name": "studio_tracks_owner_id_ranked_players_id_fk",
+          "tableFrom": "studio_tracks",
+          "tableTo": "ranked_players",
+          "columnsFrom": [
+            "owner_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "studio_seed": {
+      "name": "studio_seed",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "nonce": {
+          "autoincrement": false,
+          "name": "nonce",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

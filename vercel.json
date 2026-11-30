@@ -1,0 +1,8 @@
+{
+  "framework": null,
+  "buildCommand": "echo Track Rush needs no build step on Vercel",
+  "outputDirectory": "client",
+  "rewrites": [
+    { "source": "/api/ranked/v1/:path*", "destination": "/api/ranked?__path=:path*" }
+  ]
+}

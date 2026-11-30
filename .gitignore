@@ -1,0 +1,10 @@
+dist/
+node_modules/
+.wrangler/
+.env*
+.dev.vars*
+*.sqlite
+*.sqlite-*
+
+.local/
+.netlify/
