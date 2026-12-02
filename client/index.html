@@ -27,7 +27,9 @@
   #timerBox { position: absolute; top: 14px; left: 50%; width: 240px; margin-left: -120px; text-align: center; background: var(--panel);
               border-bottom: 4px solid var(--orange); box-shadow: 6px 6px 0 rgba(0,0,0,.28); }
   #time { font-family: var(--num); font-size: 60px; line-height: 58px; padding-top: 8px; font-weight: 600; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
-  #trackLabel { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 3px; opacity: .85; text-shadow: 1px 1px 0 rgba(0,0,0,.5); white-space: nowrap; }
+  #trackLabel { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); font-size: 14px; letter-spacing: .3px; white-space: nowrap;
+    background: rgba(16, 21, 31, .82); padding: 2px 10px 1px; border-radius: 2px; }
+  #trackLabel:empty { display: none; }
   #split { position: absolute; top: 112px; left: 50%; transform: translateX(-50%) skewX(-12deg); padding: 2px 18px 0; font-family: var(--num); font-size: 38px;
            line-height: 40px; font-weight: 600; opacity: 0; transition: opacity .15s; box-shadow: 5px 5px 0 rgba(0,0,0,.25); white-space: nowrap; }
   #split.show { opacity: 1; } #split.good { background: var(--blue); } #split.bad { background: #e3262f; } #split.info { background: var(--panel); }
@@ -343,7 +345,7 @@
   @media (max-height: 520px) {
     /* HUD */
     #time { font-size: 40px; line-height: 40px; padding-top: 5px; } #timerBox { width: 168px; margin-left: -84px; top: 10px; }
-    #trackLabel { top: 62px; font-size: 10px; } #split { top: 80px; font-size: 26px; line-height: 28px; }
+    #trackLabel { top: 62px; font-size: 12px; } #split { top: 80px; font-size: 26px; line-height: 28px; }
     #cpBox { top: 10px; left: 12px; padding: 4px 10px 2px; } #cpBox .lbl { font-size: 10px; } #cpNum { font-size: 26px; line-height: 24px; }
     #cpDots i { width: 9px; height: 9px; margin-right: 4px; }
     #targetBox { top: 50px; left: 12px; font-size: 10px; padding: 4px 10px 2px; } #targetBox b { font-size: 19px; }

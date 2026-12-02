@@ -89,7 +89,8 @@ const moverOffset = (t, time) => MOVER_A * Math.sin(time * MOVER_W + t.phase);
 
 // Drift yaw is the extra steering authority with the rear tires sliding.
 // Catch is the fraction of normal tire grip restored by full countersteer.
-const HANDLING_VERSION = 4, RANKED_HANDLING_VERSION = 3;
+// 5: SPRINTER and LONGTAIL retuned (December 2026). Version 4 keeps their earlier numbers for older runs.
+const HANDLING_VERSION = 5, RANKED_HANDLING_VERSION = 3;
 const OWNER_CAR_STYLE = 10;
 const CLASSES = [
   { name: 'BALANCED', ENGINE: 30, MAXV: 72, GRIP: 10, DRIFTGRIP: 1.8, DRIFTYAW: 1.48, CATCH: 0.76, ICEGRIP: 1.6, YAW: 3.3, stats: [3, 3, 3] },
@@ -103,6 +104,9 @@ const CLASSES = [
   { name: 'CLIMB', ENGINE: 34.2, MAXV: 61, GRIP: 16.2, DRIFTGRIP: 3.35, DRIFTYAW: 1.22, CATCH: 0.87, ICEGRIP: 2.85, YAW: 3.97, stats: [1, 5, 5] },
   { name: 'LONGTAIL', ENGINE: 28.6, MAXV: 84, GRIP: 9.5, DRIFTGRIP: 2.0, DRIFTYAW: 1.28, CATCH: 0.65, ICEGRIP: 1.15, YAW: 3.06, stats: [5, 3, 1] },
 ];
+// Handling version 4 is identical to version 5 apart from these two cars, so runs recorded before the
+// retune (challenge links, leaderboard rivals) are raced with the car they were driven with.
+const V4_CLASSES = { 6: { ...CLASSES[6], ENGINE: 36.5, MAXV: 77 }, 9: { ...CLASSES[9], MAXV: 87 } };
 CLASSES[OWNER_CAR_STYLE] = { ...CLASSES[0], name: 'OWNER', stats: [5, 5, 5] };
 const ownerTuningFields = ['ENGINE','MAXV','BRAKE','GRIP','DRIFTGRIP','DRIFTYAW','CATCH','ICEGRIP','YAW'];
 function setOwnerCarTuning(config) {
@@ -120,8 +124,11 @@ function carClassIndex(style, version = HANDLING_VERSION) {
 }
 function rivalHandlingVersion(style, run) {
   // Untagged saves use the old body mapping. A pack car has no v3 equivalent.
-  return run && (run.handlingVersion ?? 3) === 3 && style < V3_CLASSES.length ? 3 : HANDLING_VERSION;
+  if (run && (run.handlingVersion ?? 3) === 3 && style < V3_CLASSES.length) return 3;
+  return run && run.handlingVersion === 4 ? 4 : HANDLING_VERSION;
 }
+// Versions 4 and 5 differ only for SPRINTER (6) and LONGTAIL (9).
+function sameHandling(a, b, style) { return a === b || (a >= 4 && b >= 4 && !V4_CLASSES[style]); }
 function recordedClass(run) {
   const style = run?.car?.[0];
   return CLASSES[carClassIndex(style, rivalHandlingVersion(style, run))];
@@ -347,7 +354,7 @@ function newCar(style = 0, version = HANDLING_VERSION) {
   return { pos: [0, 0, 0], prevPos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, steer: 0, grounded: true, n: UP,
            visN: UP, visF: [0, 0, 1], prevN: UP, prevF: [0, 0, 1], speed: 0, vr: 0, latAcc: 0, longAcc: 0,
            spin: 0, impact: 0, onBoost: false, braking: false, onIce: false, loop: null, roll: 0, pitch: 0,
-           cls: CLASSES[carClassIndex(style, version)], air: 0, landingSettle: 0, lastType: null, drift: 0, yawVel: 0, susp: 0, suspV: 0,
+           cls: (version === 4 && V4_CLASSES[style]) || CLASSES[carClassIndex(style, version)], air: 0, landingSettle: 0, lastType: null, drift: 0, yawVel: 0, susp: 0, suspV: 0,
            ev: { loops: 0, jumps: 0, boosts: 0, pads: 0 } };   // counters the game reads for stats
 }
 function placeCar(car, t, back) {

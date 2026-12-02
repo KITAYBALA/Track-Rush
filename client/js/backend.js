@@ -6,12 +6,43 @@
 
 // A racing name is a public label. The saved player ID continues to own times and tracks.
 let temporaryRacingName = '';
+
+// Racing names are shown to other players, so names with common swear words (English, Azerbaijani,
+// Turkish and Russian) are refused. Each word of a name is checked on its own, so "Rush It" or "Gleb Andreev"
+// pass. A digit or symbol counts as a letter only between two letters (sh1t, b1tch), so "Josh17" passes.
+// Letters spelled out one by one ("f.u.c.k") are joined back together. Long stems are found inside a word;
+// short words must match the whole word, so real names such as Harshit, Yamashita, Dickens or Nazim pass.
+const NAME_BLOCK_ANYWHERE = ['fuck', 'cunt', 'nigger', 'nigga', 'faggot', 'asshole', 'motherf', 'orospu', 'siktir',
+  'sikerim', 'sikeyim', 'yarrak', 'amcik', 'qehbe', 'gehbe', 'kahpe', 'pezevenk', 'dalbayob', 'qancig', 'blyat', 'blyad',
+  'pizda', 'mudak', 'pidor', 'pidar', 'yebat', 'zalupa', 'gandon', 'блят', 'бляд', 'хуй', 'пизд', 'ебат', 'ебан', 'пидор',
+  'мудак', 'гандон'];
+const NAME_BLOCK_WORDS = new Set(['shit', 'shitty', 'bullshit', 'bitch', 'bitches', 'whore', 'slut', 'sluts', 'wank',
+  'wanker', 'twat', 'retard', 'retarded', 'rape', 'rapist', 'hitler', 'nazi', 'porn', 'porno', 'pussy', 'penis', 'vagina',
+  'dildo', 'bastard', 'fag', 'fags', 'cock', 'dick', 'dicks', 'sex', 'sexy', 'amk', 'aq', 'sik', 'sikis', 'pic', 'suka',
+  'xuy', 'ebat', 'jopa', 'gavat', 'сука', 'жопа']);
+const NAME_LOOKALIKE = { '0': 'o', '1': 'i', '!': 'i', '|': 'i', '3': 'e', '4': 'a', '@': 'a', '5': 's', '$': 's', '7': 't' };
+function blockedRacingName(value) {
+  if (typeof value !== 'string') return false;
+  const plain = value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ə/g, 'e').replace(/ı/g, 'i')
+    .replace(/(\p{L})([0-9!|@$]+)(?=\p{L})/gu, (m, letter, run) => letter + Array.from(run, c => NAME_LOOKALIKE[c]).join(''));
+  const tokens = plain.split(/[^\p{L}]+/u).filter(Boolean), words = tokens.slice();
+  let spelled = '';
+  for (const t of tokens.concat([''])) {
+    if (t.length === 1) spelled += t;
+    else { if (spelled.length > 2) words.push(spelled); spelled = ''; }
+  }
+  return words.some(w => NAME_BLOCK_WORDS.has(w) || NAME_BLOCK_ANYWHERE.some(stem => w.includes(stem)));
+}
+// A name from another player or an older game copy: shown only if it passes the filter.
+function safeRacingName(value, fallback = 'Racer') {
+  return typeof value === 'string' && value && !blockedRacingName(value) ? value : fallback;
+}
 function normalizeRacingName(value) {
   if (typeof value !== 'string') return '';
   const cleaned = value.normalize('NFC').replace(/\s+/gu, ' ')
     .replace(/[<>\p{Cc}\p{Cs}\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, '').replace(/ +/g, ' ').trim();
   const name = Array.from(cleaned).slice(0, 16).join('').replace(/[\u200c\u200d]+$/u, '').trimEnd();
-  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) ? name : '';
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) && !blockedRacingName(name) ? name : '';
 }
 function getRacingName() {
   const chosen = temporaryRacingName || normalizeRacingName(store.get('racingName', ''));
@@ -133,7 +164,7 @@ function makeBackend(fs) {
       await Promise.all(ids.map(async id => {
         try {
           const s = await fs.doc('players/' + id).get();
-          out[id] = s.exists ? { name: s.data().name } : {};
+          out[id] = s.exists ? { name: normalizeRacingName(s.data().name) } : {};
         } catch (e) { out[id] = {}; }
       }));
       return out;

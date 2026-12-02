@@ -135,7 +135,7 @@ async function makeGhostInvite() {
   if (G.overlay !== 'ghostHub' || ghostHub.page !== 'export' || !spec || $('ghostMake').disabled) return;
   const field = $('ghostDriver'), name = normalizeRacingName(field.value);
   if (!name) {
-    $('ghostStatus').textContent = 'Enter at least one visible character.';
+    $('ghostStatus').textContent = blockedRacingName(field.value) ? 'That name is not allowed. Please choose another one.' : 'Enter at least one visible character.';
     field.focus();
     return;
   }
@@ -200,13 +200,14 @@ async function openGhostInput(input) {
     }
     const spec = await GhostLink.decode(token);
     if (version !== ghostHub.generation || G.overlay !== 'ghostHub') return;
+    spec.name = safeRacingName(spec.name, 'A racer');   // the sender's name comes from someone else
     ghostHub.preview = spec;
     setGhostPage('preview', spec.track.name);
     $('ghostChallenger').textContent = 'Beat ' + spec.name + '’s time';
     $('ghostTargetTime').textContent = fmt(spec.run.steps * DT);
     $('ghostDetails').textContent = [THEMES[spec.track.world].name, CAR_STYLES[spec.run.car[0]] + ' · ' + recordedClass(spec.run).name, spec.cond.time + ' · ' + spec.cond.weather].join('  /  ');
     const versionUsed = spec.run.handlingVersion ?? 1;
-    if (versionUsed !== HANDLING_VERSION) $('ghostStatus').textContent = versionUsed < HANDLING_VERSION
+    if (!sameHandling(versionUsed, HANDLING_VERSION, spec.run.car[0])) $('ghostStatus').textContent = versionUsed < HANDLING_VERSION
       ? 'Recorded with earlier car handling.' : 'Recorded with newer car handling.';
     $('ghostGo').focus();
   } catch (err) {

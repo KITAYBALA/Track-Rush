@@ -5,12 +5,38 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Fastest believable time on each campaign track, in 1/120-second steps: 60% of its fastest medal.
+    // Any other track (daily, community) needs at least 1 second, since community tracks can be very short. Faked times faster than this are refused.
+    function minSteps(k) {
+      return {'v1r2': 1648, 'v2': 1645, 'v3': 1756, 'v4': 1789, 'v5': 1702, 'v6': 2005,
+              'd1': 1677, 'd2': 1976, 'd3': 2296, 'd4': 1961, 'd5': 2016, 'd6': 2440,
+              's1': 1677, 's2': 1738, 's3': 2610, 's4': 1846, 's5': 1789, 's6': 2944,
+              'c1': 1727, 'c2': 1929, 'c3': 1695, 'c4': 1695, 'c5': 1738, 'c6': 2642}.get(k, 120);
+    }
+    // A saved time holds only these fields, with a short car description.
+    function recordOk(t, k) {
+      return k in t && t[k] is map
+        && t[k].keys().hasOnly(['s', 'car', 'at', 'hasReplay', 'handlingVersion'])
+        && t[k].s is int && t[k].s >= minSteps(k) && t[k].s <= 216000
+        && (!('car' in t[k]) || (t[k].car is list && t[k].car.size() <= 6));
+    }
+    // The game saves one track per write, inside a transaction, and names it in lastTrack.
+    // Only that one time may change, and it must pass the floor above.
+    function timesOk(data, oldT) {
+      let changed = data.t.diff(oldT).affectedKeys();
+      return changed.size() == 0 ||
+        ('lastTrack' in data && data.lastTrack is string && changed.hasOnly([data.lastTrack]) && recordOk(data.t, data.lastTrack));
+    }
+
     // One document per player: best times (t), likes and the racing name.
+    // Times can be added or improved but never wiped: an update must keep the times map.
     match /scores/{player} {
       allow read: if true;
       allow create, update: if request.resource.data.size() <= 20
-        && (!('t' in request.resource.data) || request.resource.data.t is map)
-        && (!('likes' in request.resource.data) || request.resource.data.likes is map)
+        && (!('t' in request.resource.data) || (request.resource.data.t is map && request.resource.data.t.size() <= 1000
+            && timesOk(request.resource.data, resource == null ? {} : resource.data.get('t', {}))))
+        && (resource == null || !('t' in resource.data) || 't' in request.resource.data)
+        && (!('likes' in request.resource.data) || (request.resource.data.likes is map && request.resource.data.likes.size() <= 1000))
         && (!('racingName' in request.resource.data)
             || (request.resource.data.racingName is string && request.resource.data.racingName.size() <= 64));
       allow delete: if false;

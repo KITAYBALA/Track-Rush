@@ -40,7 +40,7 @@ const RankedRace = (() => {
     SIM.t = 0;
     releaseDrivingInput();
     showSplit('', '');
-    ui.trackLabel.textContent = def.name.toUpperCase() + ' · ' + car.cls.name + ' CAR';
+    ui.trackLabel.textContent = 'Ranked: ' + def.name;
     ui.cpDots.innerHTML = '';
     for (let i = 0; i < sim.order.length; i++) ui.cpDots.appendChild(document.createElement('i'));
     update(match);

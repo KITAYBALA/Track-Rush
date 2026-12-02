@@ -37,6 +37,8 @@ const ECONOMY_DB = 'trackrush3.economy';
 const KEY = /^trackrush3?\./;
 
 const $ = id => document.getElementById(id);
+// A challenge link opened on the old address (#ghost=...) is carried through to the game here.
+if (/^#ghost=[^\s"'<>]{1,12000}$/.test(location.hash)) $('play').href = './' + location.hash;
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
 const opener = window.opener;
 
@@ -90,7 +92,15 @@ function writeWallet(wallet) {
   });
 }
 
+// Tell any Track Rush tab open on this site to stop saving (and later to reload), using both a
+// BroadcastChannel and a storage event for browsers without one.
+function signalTabs(kind) {
+  try { new BroadcastChannel('trackrush3.move').postMessage(kind); } catch (e) { /* older browser */ }
+  try { localStorage.setItem('trackrush-move-signal', kind + ':' + Date.now()); } catch (e) { /* blocked */ }
+}
 async function importSave(save) {
+  signalTabs('moving');
+  await new Promise(r => setTimeout(r, 400));   // give open tabs a moment to stop saving
   const before = {};
   for (const k of currentKeys()) before[k] = localStorage.getItem(k);
   try {
@@ -100,11 +110,13 @@ async function importSave(save) {
     // not enough space: put this site's progress back exactly as it was
     for (const k of currentKeys()) localStorage.removeItem(k);
     for (const [k, v] of Object.entries(before)) { try { localStorage.setItem(k, v); } catch (_) { /* best effort */ } }
+    signalTabs('moved');
     throw new Error('space');
   }
   let coins = true;
   if (save.wallet) { try { await writeWallet(save.wallet); } catch (e) { coins = false; } }
   try { new BroadcastChannel('trackrush3.wallet-change').postMessage('moved'); } catch (e) { /* older browser */ }
+  signalTabs('moved');
   return coins;
 }
 

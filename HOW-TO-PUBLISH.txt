@@ -31,6 +31,11 @@ LEADERBOARD (Firebase)
 2. Go to Firestore Database, then Rules.
 3. Delete what is there, paste everything from the file firestore.rules, and click Publish.
 These rules do not expire, unlike test mode.
+Paste new rules only after the matching game update is live on Vercel: the rules expect the
+newest game, and older copies of the game cannot save times under them.
+What the rules do: refuse impossibly fast times (faster than 60% of a track's best medal), cap
+data sizes, and stop anyone deleting or wiping times. They cannot stop someone overwriting
+another player's entry, because players have no login yet.
 
 
 RANKED AND THE TRACK STUDIO

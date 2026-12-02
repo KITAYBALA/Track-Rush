@@ -7,24 +7,24 @@
 // ---------------------------------------------------------------------
 const THEMES = {
   valley: {
-    name: 'GREEN VALLEY', fog: [0.89, 0.87, 0.78], skyMid: [0.63, 0.81, 0.91], skyTop: [0.26, 0.50, 0.77],
+    name: 'GREEN VALLEY', fog: [0.80, 0.87, 0.92], skyMid: [0.55, 0.77, 0.93], skyTop: [0.17, 0.42, 0.80],
     nightFog: [0.11, 0.15, 0.18],
-    sun: norm([-0.72, 0.52, 0.38]), sunCol: [0.97, 0.89, 0.76], skyAmb: [0.54, 0.60, 0.67], gndAmb: [0.39, 0.38, 0.34],
-    fogRange: [110, 1100], ground: [[0.40, 0.57, 0.34], [0.58, 0.66, 0.41]], asphalt: [0.36, 0.38, 0.40],
+    sun: norm([-0.72, 0.52, 0.38]), sunCol: [1.0, 0.92, 0.78], skyAmb: [0.46, 0.52, 0.62], gndAmb: [0.32, 0.32, 0.28],
+    fogRange: [200, 1500], ground: [[0.34, 0.55, 0.28], [0.47, 0.63, 0.32]], asphalt: [0.31, 0.33, 0.36],
     slab: [0.72, 0.70, 0.68], pillar: [0.80, 0.77, 0.72], ambient: 'pollen', ads: [0, 1, 2, 3, 4, 5], hills: 34,
   },
   desert: {
-    name: 'DESERT CANYON', fog: [0.96, 0.86, 0.72], skyMid: [0.65, 0.81, 0.90], skyTop: [0.24, 0.49, 0.76],
+    name: 'DESERT CANYON', fog: [0.93, 0.85, 0.76], skyMid: [0.56, 0.77, 0.92], skyTop: [0.16, 0.42, 0.80],
     nightFog: [0.20, 0.13, 0.16],
-    sun: norm([0.42, 0.62, -0.45]), sunCol: [1.0, 0.88, 0.72], skyAmb: [0.55, 0.59, 0.66], gndAmb: [0.50, 0.42, 0.34],
-    fogRange: [140, 1150], ground: [[0.82, 0.65, 0.46], [0.90, 0.74, 0.53]], asphalt: [0.34, 0.35, 0.37],
+    sun: norm([0.42, 0.62, -0.45]), sunCol: [1.0, 0.90, 0.74], skyAmb: [0.48, 0.50, 0.58], gndAmb: [0.42, 0.35, 0.28],
+    fogRange: [220, 1500], ground: [[0.86, 0.62, 0.40], [0.93, 0.72, 0.47]], asphalt: [0.34, 0.35, 0.37],
     slab: [0.80, 0.66, 0.52], pillar: [0.82, 0.68, 0.54], ambient: 'dust', ads: [0, 3, 4, 5, 7, 2], hills: 18,
   },
   snow: {
-    name: 'SNOW PEAKS', fog: [0.85, 0.91, 0.95], skyMid: [0.69, 0.80, 0.91], skyTop: [0.33, 0.51, 0.74],
+    name: 'SNOW PEAKS', fog: [0.84, 0.90, 0.95], skyMid: [0.58, 0.76, 0.93], skyTop: [0.20, 0.42, 0.78],
     nightFog: [0.17, 0.23, 0.32],
-    sun: norm([0.65, 0.38, 0.55]), sunCol: [0.95, 0.89, 0.82], skyAmb: [0.58, 0.65, 0.75], gndAmb: [0.48, 0.53, 0.60],
-    fogRange: [115, 1000], ground: [[0.92, 0.95, 0.98], [0.78, 0.85, 0.91]], asphalt: [0.33, 0.36, 0.40],
+    sun: norm([0.65, 0.38, 0.55]), sunCol: [0.98, 0.92, 0.84], skyAmb: [0.52, 0.60, 0.72], gndAmb: [0.44, 0.49, 0.57],
+    fogRange: [190, 1400], ground: [[0.92, 0.95, 0.98], [0.78, 0.85, 0.91]], asphalt: [0.33, 0.36, 0.40],
     slab: [0.78, 0.80, 0.84], pillar: [0.74, 0.76, 0.80], ambient: 'snow', ads: [0, 3, 5, 8, 9, 2], hills: 60,
   },
   city: {   // always raced at night
@@ -39,7 +39,7 @@ const WORLD_ORDER = ['valley', 'desert', 'snow', 'city'];
 
 // time of day and weather change the look of any world
 function themeWith(base, cond = {}) {
-  const t = Object.assign({}, base, { grade: [0.08, 1.0, 1.0], unlit: 1, glow: [1.0, 0.96, 0.87], glowAmt: 0.70, stars: false, wet: 0, night: false, signLight: null });
+  const t = Object.assign({}, base, { grade: [0.18, 1.07, 1.02], unlit: 1, glow: [1.0, 0.96, 0.87], glowAmt: 0.70, stars: false, wet: 0, night: false, signLight: null });
   if (cond.weather === 'rain') Object.assign(t, { fog: lerp3(base.fog, [0.62, 0.66, 0.72], 0.85), skyMid: [0.58, 0.62, 0.68], skyTop: [0.38, 0.43, 0.52],
     sunCol: mul(base.sunCol, 0.5), skyAmb: lerp3(base.skyAmb, [0.56, 0.59, 0.65], 0.6), fogRange: [60, 620], ambient: 'rain', wet: 1,
     glow: [0.85, 0.87, 0.9], glowAmt: 0.3, grade: [0.16, 0.92, 1.0], unlit: 0.85 });
@@ -553,7 +553,17 @@ function trackPieces(trk, th, rnd, mb, tb, gh, anims) {
           mb.obox(beam, t.r, n, along, 0.34, 0.37, len(sub(B, A)) / 2, COL.dark);
         }
       } else pillar(mb, mid[0], mid[1], mid[2], th, gh(mid[0], mid[2]));
-      if (t.type === 'start') gate(mb, tb, t, 'start');
+      if (t.type === 'start') {
+        gate(mb, tb, t, 'start');
+        // The chase camera starts behind the first piece, so its back face is the first thing a player
+        // sees. Give it dark concrete with a painted yellow and black edge instead of a bare grey block.
+        const at = (u, down, out) => add(add(add(A, mul(t.r, u)), mul(t.d, -out)), [0, -down, 0]);
+        mb.quad(at(-hw, 0, 0.03), at(hw, 0, 0.03), at(hw, THICK, 0.03), at(-hw, THICK, 0.03), [0.19, 0.20, 0.22]);
+        for (let u = -hw; u < hw - 0.01; u += 1.4) {
+          const u1 = Math.min(u + 0.7, hw), u2 = Math.min(u + 1.0, hw), u3 = Math.min(u + 0.3, hw);
+          mb.quad(at(u, 0.04, 0.05), at(u1, 0.04, 0.05), at(u2, 0.36, 0.05), at(u3, 0.36, 0.05), [0.98, 0.76, 0.12]);
+        }
+      }
       if (t.type === 'cp') gate(mb, tb, t, 'cp');
       if (t.type === 'finish') gate(mb, tb, t, 'finish');
       if (t.type === 'boost') boostPad(mb, t);
@@ -806,23 +816,33 @@ function buildWorld(trk, themeKey, opts = {}) {
     const t = trk.start, side = !trk.occ.has((t.cell[0] + Math.round(t.r[0])) + ',' + (t.cell[1] + Math.round(t.r[2]))) ? 1 : -1;
     standSide = side;
     const ax = mul(t.r, side), o = t.c, y = t.y0, gy = gh(o[0], o[2]);
-    const shirts = [[0.9, 0.2, 0.2], [0.2, 0.4, 0.9], [1, 0.8, 0.2], [0.95, 0.95, 0.95], [0.2, 0.7, 0.35], [1, 0.45, 0.1], [0.55, 0.3, 0.7]];
+    // Fans sit in team blocks (each block wears its own two colours), not in random colours.
+    const sections = [[[0.84, 0.16, 0.14], [0.97, 0.96, 0.94]], [[0.15, 0.34, 0.80], [0.98, 0.80, 0.18]],
+      [[0.13, 0.52, 0.29], [0.97, 0.96, 0.94]], [[0.97, 0.52, 0.10], [0.13, 0.13, 0.15]]];
+    const skins = [[0.96, 0.80, 0.66], [0.88, 0.68, 0.50], [0.70, 0.50, 0.35], [0.48, 0.33, 0.23]];
+    const hairs = [[0.16, 0.12, 0.10], [0.36, 0.23, 0.13], [0.80, 0.64, 0.36], [0.10, 0.10, 0.11]];
     const standCol = themeKey === 'desert' ? [0.78, 0.62, 0.48] : [0.62, 0.64, 0.68];
     for (let row = 0; row < 5; row++) {
       const xr = W / 2 + 4 + row * 2.3, top = y - 1.2 + row * 1.5;
       props.lbox(o, ax, t.d, xr, xr + 2.3, gy - 2, top, -15, 15, standCol, mul(standCol, 1.2));
       for (let z = -14; z <= 14; z += 1.05) {
-        if (rnd() < 0.22) continue;
-        const shirt = themeKey === 'snow' && rnd() < 0.5 ? [0.85, 0.1, 0.15] : shirts[Math.floor(rnd() * shirts.length)], px = xr + 1.0 + (rnd() - 0.5) * 0.3;
-        props.lbox(o, ax, t.d, px - 0.28, px + 0.28, top, top + 0.85, z - 0.2, z + 0.2, shirt);
-        props.lbox(o, ax, t.d, px - 0.17, px + 0.17, top + 0.85, top + 1.2, z - 0.15, z + 0.15, [0.93, 0.76, 0.6]);
-        if (themeKey === 'snow') props.lbox(o, ax, t.d, px - 0.19, px + 0.19, top + 1.15, top + 1.32, z - 0.17, z + 0.17, shirts[Math.floor(rnd() * 3)]);
+        if (rnd() < 0.3) continue;
+        const team = sections[Math.min(3, Math.floor((z + 15) / 7.5))], shirt = rnd() < 0.72 ? team[0] : team[1];
+        const h = 0.78 + rnd() * 0.3, wide = 0.24 + rnd() * 0.08, px = xr + 1.0 + (rnd() - 0.5) * 0.3, neck = top + 0.85 * h;
+        props.lbox(o, ax, t.d, px - wide, px + wide, top, neck, z - 0.2, z + 0.2, shirt);
+        props.lbox(o, ax, t.d, px - 0.16, px + 0.16, neck, neck + 0.33, z - 0.15, z + 0.15, skins[Math.floor(rnd() * skins.length)]);
+        const hat = themeKey === 'snow' || rnd() < 0.3;
+        props.lbox(o, ax, t.d, px - 0.18, px + 0.18, neck + 0.27, neck + (hat ? 0.45 : 0.38), z - 0.17, z + 0.17, hat ? team[1] : hairs[Math.floor(rnd() * hairs.length)]);
+        if (rnd() < 0.16) for (const side of [-1, 1]) {   // a cheering fan with both arms up
+          const zz = z + side * 0.27;
+          props.lbox(o, ax, t.d, px - 0.07, px + 0.07, neck - 0.12, neck + 0.55, zz - 0.07, zz + 0.07, shirt);
+        }
       }
     }
     const xb = W / 2 + 4 + 5 * 2.3, topB = y - 1.2 + 4 * 1.5;
     props.lbox(o, ax, t.d, xb, xb + 0.6, gy - 2, topB + 5, -15, 15, mul(standCol, 0.8));
-    for (let k = 0; k < 6; k++) props.lbox(o, ax, t.d, W / 2 + 3.6, xb + 0.6, topB + 5, topB + 5.35, -15 + k * 5, -10 + k * 5, k % 2 ? COL.white : [0.85, 0.15, 0.15], themeKey === 'snow' ? COL.white : null);
-    for (const z of [-14.5, 0, 14.5]) props.lbox(o, ax, t.d, W / 2 + 3.7, W / 2 + 4.1, y - 1.2, topB + 5, z - 0.2, z + 0.2, COL.dark);
+    for (let k = 0; k < 6; k++) props.lbox(o, ax, t.d, W / 2 + 3.6, xb + 0.6, topB + 5, topB + 5.25, -15 + k * 5, -10 + k * 5, k % 2 ? COL.white : [0.85, 0.15, 0.15], themeKey === 'snow' ? COL.white : null);
+    // The roof hangs from the back wall, so no posts stand in front of the crowd or beside the road.
     for (const z of [-12, -4, 4, 12]) {
       props.lbox(o, ax, t.d, xb - 0.1, xb + 0.1, topB + 5.3, topB + 8.5, z - 0.1, z + 0.1, COL.dark);
       props.lbox(o, ax, t.d, xb - 0.05, xb + 0.05, topB + 7.4, topB + 8.5, z + 0.1, z + 2.0, z % 8 ? COL.cp : [1, 0.82, 0.2]);
@@ -843,22 +863,38 @@ function buildWorld(trk, themeKey, opts = {}) {
     if (trk.code === SHOWCASE.code) crossingBeacon();
   }
 
-  // ---- small ground detail near the track: grass tufts, flowers, pebbles
+  // ---- small ground detail: clumps of grass (with flowers in the valley) that gather along the road
+  // edges and thin out further away, the way verges look, rather than single tufts spread evenly
   {
-    const n = themeKey === 'city' ? 0 : themeKey === 'snow' ? 500 : 3200;
-    for (let k = 0; k < n; k++) {
-      const x = cx + (rnd() - 0.5) * (spanX - 40), z = cz + (rnd() - 0.5) * (spanZ - 40);
+    const edges = trk.tiles.filter(t => t.kind === 'straight' && t.r && !t.aboveTrack);
+    const clumps = themeKey === 'city' ? 0 : themeKey === 'snow' ? 60 : 340;
+    for (let k = 0; k < clumps; k++) {
+      let x, z, t = null;
+      if (edges.length && rnd() < 0.72) {
+        t = edges[Math.floor(rnd() * edges.length)];
+        const p = add(add(t.c, mul(t.r, (rnd() < 0.5 ? -1 : 1) * (W / 2 + 2.5 + rnd() * rnd() * 16))), mul(t.d, (rnd() - 0.5) * S));
+        x = p[0]; z = p[2];
+        const cell = Math.round(x / S) + ',' + Math.round(z / S);
+        if (cell !== t.cell[0] + ',' + t.cell[1] && trk.occ.has(cell)) continue;
+      } else { x = cx + (rnd() - 0.5) * (spanX - 40); z = cz + (rnd() - 0.5) * (spanZ - 40); if (distToTrack(x, z) < S * 0.75) continue; }
       if (inLake(x, z, 3)) continue;
-      const y = gh(x, z) - 0.15, s = 0.6 + rnd() * 0.8, a = rnd() * TAU;
-      const col = themeKey === 'desert' ? [0.72 + rnd() * 0.1, 0.62, 0.36] : themeKey === 'snow' ? [0.45, 0.42, 0.32] : [0.30 + rnd() * 0.1, 0.55 + rnd() * 0.1, 0.20];
-      for (let q = 0; q < 3; q++) {
-        const aa = a + q * 2.1, dx = Math.cos(aa) * 0.35 * s, dz = Math.sin(aa) * 0.35 * s;
-        props.tri([x - dz * 0.4, y, z + dx * 0.4], [x + dz * 0.4, y, z - dx * 0.4], [x + dx * 1.6, y + 0.65 * s, z + dz * 1.6], col);
-      }
-      if (themeKey === 'valley' && rnd() < 0.14) {
-        const fc = [[1, 1, 1], [1, 0.85, 0.2], [0.75, 0.45, 0.95], [1, 0.45, 0.55]][Math.floor(rnd() * 4)];
-        const fy = y + 0.5 * s, r = 0.32;
-        props.quad([x - r, fy, z], [x, fy, z - r], [x + r, fy, z], [x, fy, z + r], fc);
+      const count = 4 + Math.floor(rnd() * 9), spread = 1.0 + rnd() * 2.4, tone = rnd();
+      const base = themeKey === 'desert' ? [0.70 + tone * 0.12, 0.60 + tone * 0.06, 0.32] : themeKey === 'snow' ? [0.46, 0.42, 0.31]
+        : [0.24 + tone * 0.14, 0.50 + tone * 0.14, 0.17];
+      const flowers = themeKey === 'valley' && rnd() < 0.35 ? [[1, 1, 1], [1, 0.85, 0.2], [0.75, 0.45, 0.95], [1, 0.45, 0.55]][Math.floor(rnd() * 4)] : null;
+      for (let q = 0; q < count; q++) {
+        const ang = rnd() * TAU, dist = spread * Math.sqrt(rnd()), gx = x + Math.cos(ang) * dist, gz = z + Math.sin(ang) * dist;
+        if (t && Math.abs((gx - t.c[0]) * t.r[0] + (gz - t.c[2]) * t.r[2]) < W / 2 + 0.7) continue;   // never on the road
+        const gy0 = gh(gx, gz) - 0.15, sz = (0.55 + rnd() * 0.7) * (1.25 - dist / (spread * 2)), a = rnd() * TAU;
+        const col = mul(base, 0.9 + rnd() * 0.2);
+        for (let b = 0; b < 3; b++) {
+          const aa = a + b * 2.1, dx = Math.cos(aa) * 0.35 * sz, dz = Math.sin(aa) * 0.35 * sz;
+          props.tri([gx - dz * 0.4, gy0, gz + dx * 0.4], [gx + dz * 0.4, gy0, gz - dx * 0.4], [gx + dx * 1.6, gy0 + 0.65 * sz, gz + dz * 1.6], col);
+        }
+        if (flowers && rnd() < 0.4) {
+          const fy = gy0 + 0.5 * sz, r = 0.28;
+          props.quad([gx - r, fy, gz], [gx, fy, gz - r], [gx + r, fy, gz], [gx, fy, gz + r], flowers);
+        }
       }
     }
   }
@@ -922,12 +958,13 @@ function buildWorld(trk, themeKey, opts = {}) {
   const cloudCount = opts.homeGrid ? 30 : opts.cond?.time === 'night' && opts.cond?.weather === 'clear' ? 0 : themeKey === 'desert' ? 10 : 16;
   for (let k = 0; k < cloudCount; k++) {
     const ang = rnd() * TAU, dist = 150 + rnd() * 900;
-    const x = cx + Math.cos(ang) * dist, z = cz + Math.sin(ang) * dist, y = 100 + rnd() * 60, parts = 3 + Math.floor(rnd() * 3);
+    const x = cx + Math.cos(ang) * dist, z = cz + Math.sin(ang) * dist, y = 100 + rnd() * 60, parts = 4 + Math.floor(rnd() * 3);
     for (let q = 0; q < parts; q++) {
-      const s = 9 + rnd() * 10;
-      const center = [x + (q - parts / 2) * s * 1.1, y + rnd() * 4, z + (rnd() - 0.5) * 10];
+      // the middle puffs are the biggest; all puffs sit on the same flat underside
+      const mid = 1 - Math.abs(q - (parts - 1) / 2) / parts, s = (7 + rnd() * 5) * (0.75 + mid * 0.7);
+      const center = [x + (q - parts / 2) * s * 0.95, y + s * 0.5, z + (rnd() - 0.5) * 8];
       if (opts.homeGrid) ground.ico(center, [s * 1.3, s * 0.6, s], [2.2, 2.15, 2.1], 0.15, rnd);
-      else ground.ico(center, [s * 1.65, s * 0.33, s], [1.75, 1.76, 1.78], 0.13, rnd);
+      else ground.ico(center, [s * 1.2, s * 0.62, s * 0.95], [1.78, 1.79, 1.82], 0.12, rnd);
     }
   }
   const cond = opts.cond || {};

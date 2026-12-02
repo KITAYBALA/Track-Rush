@@ -5,10 +5,20 @@
 // ---------------------------------------------------------------------
 // Saved data (browser storage; the game still works without it)
 // ---------------------------------------------------------------------
+// While progress is being moved in from the old address (move.html, in another tab), this tab stops
+// saving and then reloads, so it never writes its old in-memory progress over the moved save.
+let movingIn = false;
+function onMoveSignal(kind) {
+  if (kind === 'moving' && !movingIn) setTimeout(() => location.reload(), 15000);   // in case the move tab closes halfway
+  if (kind === 'moving' || kind === 'moved') movingIn = true;
+  if (kind === 'moved') location.reload();
+}
+try { new BroadcastChannel('trackrush3.move').onmessage = e => onMoveSignal(e.data); } catch (e) { /* older browser */ }
+window.addEventListener('storage', e => { if (e.key === 'trackrush-move-signal' && e.newValue) onMoveSignal(e.newValue.split(':')[0]); });
 const store = {
   get(k, def) { try { const v = localStorage.getItem('trackrush3.' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } },
-  set(k, v) { try { localStorage.setItem('trackrush3.' + k, JSON.stringify(v)); } catch (e) { /* storage not available */ } },
-  del(k) { try { localStorage.removeItem('trackrush3.' + k); } catch (e) { /* storage not available */ } },
+  set(k, v) { if (movingIn) return; try { localStorage.setItem('trackrush3.' + k, JSON.stringify(v)); } catch (e) { /* storage not available */ } },
+  del(k) { if (movingIn) return; try { localStorage.removeItem('trackrush3.' + k); } catch (e) { /* storage not available */ } },
 };
 const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 const smallScreen = Math.min(screen.width || 9999, screen.height || 9999) < 600;
@@ -172,7 +182,9 @@ function restart() {
   r.firstRaceGuide = G.mode === 'campaign' && G.def === TRACKS[0] && !G.best && !stats.finishes &&
     !stats.tutorialDone && !(previousCourseMedals.get(G.def.id) >= 0) && (stats.sunnyControls || 0) < 2
     ? { turn: G.trk.tiles.find(tile => tile.kind === 'arc'), moving: false, approaching: false } : null;
-  const countdown = r.runs === 0 || G.mode === 'party';
+  // The guided first race waits for the player's first press of the gas, so the clock never runs
+  // while someone is still finding the controls.
+  const countdown = (r.runs === 0 && !r.firstRaceGuide) || G.mode === 'party';
   r.state = countdown ? 'countdown' : 'ready'; r.cd = countdown ? 3 * CD_STEP : 0;
   r.runs++; r.paused = false; SIM.t = 0;
   if (G.mode === 'tutorial') G.tut = null;
@@ -180,7 +192,7 @@ function restart() {
   if (countdown) { showCountdown('3'); sound.beep(440, 0.14); }
   else { ui.countdown.className = ''; ui.countdown.textContent = ''; }
   hideOverlay(); showSplit('', '');
-  ui.trackLabel.textContent = (G.mode === 'test' ? (G.def.practice ? 'TEST FROM HERE · ' : 'TEST DRIVE · ') : '') + G.def.name.toUpperCase() + ' · ' + car.cls.name + ' CAR';
+  ui.trackLabel.textContent = (G.mode === 'test' ? (G.def.practice ? 'Test from here: ' : 'Test drive: ') : '') + G.def.name;
   ui.cpDots.innerHTML = '';
   for (let k = 0; k < G.trk.cpCount; k++) ui.cpDots.appendChild(document.createElement('i'));
 }
@@ -1330,7 +1342,13 @@ function openSettings(back) {
   $('settingsTitle').focus({ preventScroll: true });
 }
 function saveSettingsName() {
-  const input = $('setName'), name = setRacingName(input.value);
+  const input = $('setName');
+  if (blockedRacingName(input.value)) {
+    nameFeedback('That name is not allowed. Please choose another one.', true);
+    input.focus();
+    return;
+  }
+  const name = setRacingName(input.value);
   if (!name) {
     nameFeedback('Enter at least one visible character.', true);
     input.focus();
@@ -1524,7 +1542,9 @@ function activateModePreview() {
 // Ranked and community tracks need the game's server (the Netlify relay in netlify/functions).
 // Some hosts serve only the files, such as Netlify drag-and-drop or a game portal. Check once at start:
 // if the server is missing, hide those two modes instead of showing a screen that can never connect.
-const gameServer = { state: location.protocol === 'file:' ? 'missing' : 'unknown' };
+// Only the game's own sites have the relay; anywhere else (a game portal, a file) it is missing without asking.
+const relayHost = /^(track--rush\.vercel\.app|track-rush[\w-]*\.vercel\.app|localhost|127\.0\.0\.1)$/.test(location.hostname);
+const gameServer = { state: relayHost && location.protocol !== 'file:' ? 'unknown' : 'missing' };
 if (gameServer.state === 'unknown') (async () => {
   try {
     const r = await fetch(new URL('api/ranked/v1/state', location.href).pathname,
@@ -2654,6 +2674,16 @@ setQuality(settings.quality);
 checkRewards(true);
 applyCar();
 showScreen('menu');
+// Brand-new players go straight into their first race (the guided Sunny Start) instead of a menu: web
+// players decide within the first minute whether to stay. Returning players and challenge links (#ghost=)
+// open the menu as before, and Esc still leads to it.
+// It happens once: someone who only played Ranked or challenges is not sent back on every visit.
+if (!stats.finishes && !stats.tutorialDone && !stats.autoStarted && !(stats.done && stats.done.length) &&
+    !store.get(bestKey(TRACKS[0]), null) && !location.hash) {
+  stats.autoStarted = true;
+  store.set('stats', stats);
+  startRace(TRACKS[0], 'campaign');
+}
 RushEconomy.ready.then(() => {
   checkChallenges(true);
   if (G.screen === 'challenges') refreshChallenges();
@@ -2739,7 +2769,11 @@ function frame(now) {
       const clock = pinned && G.race.state === 'running' && !G.race.paused ? steps - 1 + acc / DT : steps;
       const gm = ghostFrom(b, clock, pinned); if (!gm) return;
       const d = len(sub([gm[12], gm[13], gm[14]], pos)), lk = b.car || [0, 0, 0];
-      ghosts.push({ M: gm, a: 0.45 * clamp((d - 1.5) / 5, 0.25, 1), model: carModelFor(lk[0], lk[1], lk[2], lk[3] || 0, lk[4] || 0), tint });
+      // Your own best-run ghost is invisible while it sits on top of your car (it blurred into it at the
+      // start), then fades in. A rival's ghost stays visible beside you, as before.
+      const a = b === G.best ? 0.45 * clamp((d - 3) / 6, 0, 1) : 0.45 * clamp((d - 1.5) / 5, 0.25, 1);
+      if (a < 0.02) return;
+      ghosts.push({ M: gm, a, model: carModelFor(lk[0], lk[1], lk[2], lk[3] || 0, lk[4] || 0), tint });
     };
     if (G.mode !== 'party') add1(G.best);
     if (G.rivalGhost) add1(G.rivalGhost, [2.1, 1.1, 0.6]);

@@ -72,6 +72,8 @@ const rankedUI = (() => {
     serverAtReceipt = Math.max(sent, serverAtReceipt ? serverNow() : sent);
     clockAtReceipt = performance.now();
     if (meta?.isInput) lastInputReceipt = clockAtReceipt;
+    // Names come from other players: hide rude ones before anything shows them.
+    for (const p of snapshot.match?.players || []) if (p && typeof p.name === 'string') p.name = safeRacingName(p.name);
     state = snapshot;
     connection = 'ready';
     fault = '';

@@ -311,10 +311,19 @@ const online = (() => {
           const rec = { ...tag, s: candidate.steps, car: candidate.car || [0, 0, 0], at: Date.now(), hasReplay: !!candidate.frames?.length };
           const ghost = rec.hasReplay ? { ...tag, ...runConditions(candidate), s: rec.s, at: rec.at,
             car: rec.car, ...packFrames(candidate.frames, candidate.every) } : null;
-          return { doc: Object.assign({}, mine, { t: Object.assign({}, mine.t, { [key]: rec }) }), key, ghost };
+          // lastTrack tells the database rules which single time this write changes
+          return { doc: Object.assign({}, mine, { t: Object.assign({}, mine.t, { [key]: rec }), lastTrack: key }), key, ghost };
         });
         clearPending(key, candidate.steps);
         if (pendingBests.get(key) === candidate) pendingBests.delete(key);
+      } catch (e) {
+        // The database refused this time (the rules allow nothing faster than a track's floor): stop
+        // retrying it in this session instead of failing again and again.
+        if (e && e.code === 'permission-denied') {
+          clearPending(key, candidate.steps);
+          if (pendingBests.get(key) === candidate) pendingBests.delete(key);
+        }
+        throw e;
       } finally {
         uploading.delete(key);
         const newer = pendingBests.get(key);
@@ -348,11 +357,17 @@ const online = (() => {
     }
     for (const [key, best] of pendingBests) queueBest(key, best);
   }
+  // Same floor as the database rules: 60% of a campaign track's fastest medal, 1 second elsewhere.
+  // Hides impossible times that were stored before the rules existed.
+  function minBoardSteps(key) {
+    const def = TRACKS.find(d => (d.recordId || d.id) === key);
+    return def && def.medals ? Math.floor(0.6 * def.medals[0] * 120) : 120;
+  }
   function boardRows(key) {
-    const rows = [];
+    const rows = [], floor = minBoardSteps(key);
     for (const [id, doc] of O.scores) {
       const rec = doc.t?.[key];
-      if (Number.isSafeInteger(rec?.s) && rec.s > 0 && rec.car?.[0] !== OWNER_CAR_STYLE) rows.push({ ...rec, id });
+      if (Number.isSafeInteger(rec?.s) && rec.s >= floor && rec.car?.[0] !== OWNER_CAR_STYLE) rows.push({ ...rec, id });
     }
     return rows.sort((a, b) => a.s - b.s);
   }

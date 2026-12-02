@@ -10,7 +10,7 @@ const output = path.join(project, 'dist');
 
 // Only shipped browser assets belong in the public routing map.
 const folders = [
-  ['', /^(?:index\.html|[\w-]+\.(?:css|png|webp|svg|ico))$/],
+  ['', /^(?:(?:index|move)\.html|[\w-]+\.(?:css|png|webp|svg|ico))$/],
   ['js', /^[\w-]+\.js$/],
   ['race-art', /^[\w-]+\.(?:png|webp|jpeg|jpg|svg)$/],
   ['licenses', /^[\w-]+\.txt$/],
