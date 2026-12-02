@@ -10,7 +10,10 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.searchParams.get('__path');
+    // Vercel also adds the rewrite's own values (such as path) to the address. Remove them, so the relay
+    // only sees what the game sent (for example ?cursor= on the community track list).
     url.searchParams.delete('__path');
+    url.searchParams.delete('path');
     if (!url.pathname.startsWith(API + '/')) url.pathname = API + '/' + (path || '');
     // the relay only accepts exact known routes, so any other path (including "..") gets a 404
     const init = { method: request.method, headers: request.headers };
