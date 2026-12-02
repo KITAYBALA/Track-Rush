@@ -38,8 +38,10 @@ const ECONOMY_DB = 'trackrush3.economy';
 
 const $ = id => document.getElementById(id);
 const status = text => { $('status').textContent = text; };
+// Challenge links shared from the old address (#ghost=...) keep working: they are passed on to the new site.
+const HASH = /^#ghost=[^\s"'<>]{1,12000}$/.test(location.hash) ? location.hash : '';
 $('newName').textContent = NEW_SITE.replace(/^https?:\/\//, '');
-$('skip').href = NEW_SITE + '/';
+$('skip').href = NEW_SITE + '/' + HASH;
 
 // Everything the game saved in this browser for this address.
 function readLocal() {
@@ -89,10 +91,11 @@ let save = null;
   const tracks = Object.keys(local).filter(k => k.startsWith('trackrush3.best.')).length;
   const name = racingName(local);
   if (!Object.keys(local).length && !wallet) {
+    if (HASH) { location.replace(NEW_SITE + '/' + HASH); return; }   // nothing to move: go straight to the challenge
     $('summary').textContent = 'No saved progress was found in this browser.';
     $('move').textContent = 'OPEN THE NEW SITE';
     $('move').disabled = false;
-    $('move').onclick = () => { location.href = NEW_SITE + '/'; };
+    $('move').onclick = () => { location.href = NEW_SITE + '/' + HASH; };
     return;
   }
   save = { v: 1, local, wallet };
@@ -105,7 +108,7 @@ let save = null;
 let target = null, sent = false, finished = false;
 $('move').onclick = () => {
   if (!save) return;
-  target = window.open(NEW_SITE + '/move.html', 'trackrush-move');
+  target = window.open(NEW_SITE + '/move.html' + HASH, 'trackrush-move');
   if (!target) { status('Your browser blocked the new window. Allow pop-ups for this site, then press the button again.'); return; }
   sent = false;
   status('Opening the new site...');
