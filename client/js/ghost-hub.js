@@ -17,11 +17,11 @@ function openGhostHub() {
   ghostHub.back = null;
   ghostHub.preview = null;
   $('ghostImport').value = '';
-  setGhostPage('home', 'Beat my ghost');
+  setGhostPage('home', 'Open a challenge');
 }
 function closeGhostHub() {
   ghostHub.generation++;
-  if (ghostHub.page === 'preview') { setGhostPage('home', 'Beat my ghost'); return; }
+  if (ghostHub.page === 'preview') { setGhostPage('home', 'Open a challenge'); return; }
   if (ghostHub.back) showOverlay(ghostHub.back);
   else hideOverlay();
 }
@@ -187,7 +187,7 @@ async function openGhostInput(input) {
     openGhostHub();
     ghostHub.back = back;
   }
-  setGhostPage('home', 'Beat my ghost');
+  setGhostPage('home', 'Open a challenge');
   $('ghostImport').value = input;
   const version = ghostHub.generation;
   $('ghostStatus').textContent = 'Opening the challenge…';

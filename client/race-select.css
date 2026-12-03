@@ -231,3 +231,13 @@
 @media (pointer: coarse) {
   #modes .drive-eight, #modes .open-ghost { min-height: 44px; }
 }
+
+/* Endless Rush feature panel */
+#modes .endless-feature { border-left-color: var(--yellow); }
+#modes .endless-feature .new-tag { font-size: .45em; }
+#modes .endless-best { margin-top: 3px; color: var(--yellow); font-weight: 700; }
+#modes .endless-best:empty { display: none; }
+#modes[data-preview="endless"] .drive-eight { background: var(--orange); color: white; text-shadow: 1px 1px 0 var(--ink); }
+#modes .endless-best .endless-board { display: inline; min-height: 0; padding: 0; font-size: .85em; color: #fff; }
+.community-head { margin: 14px 0 6px; font: 400 18px/1.2 var(--head); letter-spacing: .06em; color: var(--yellow); text-shadow: 2px 2px 0 var(--ink); }
+.owner-link { font-size: 12px; opacity: .75; }

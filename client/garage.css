@@ -148,3 +148,23 @@
 @media (pointer: coarse) {
   #crateContents button, .garage-link, #crateEquip, #garageOpenCrate, .garage-identity select { min-height: 44px; }
 }
+
+/* Nine car qualities as bars (scored 1-10 against the other cars) */
+#garage #classStats .cst { display: grid; grid-template-columns: minmax(84px, 1.3fr) 2fr 1.6em; align-items: center; gap: 8px; margin: 3px 0; }
+#garage #classStats .cst b { display: block; height: 7px; background: rgba(255,255,255,.14); transform: skewX(-20deg); overflow: hidden; }
+#garage #classStats .cst b i { display: block; height: 100%; background: var(--yellow); }
+#garage #classStats .cst b i.top { background: var(--orange); }
+#garage #classStats .cst em { font: 700 12px var(--num); font-style: normal; color: #fff; text-align: right; }
+
+/* Daily and weekly shop */
+#garageStock .shop-head { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; margin: 8px 0 2px; }
+#garageStock .shop-head b { font: 400 15px var(--head); letter-spacing: .06em; color: var(--yellow); }
+#garageStock .shop-head.weekly b { color: #c58bff; }
+#garageStock .shop-head span { font: 600 12px system-ui, sans-serif; color: #cbd6df; }
+#garageStock .rarity-epic small { color: #c58bff; }
+#garageStock .rarity-legendary small { color: #ffb347; }
+#garageStock .shop-bundle { grid-column: 1 / -1; margin-top: 6px; padding: 9px 12px; border: 2px solid #c58bff; background: #2c2240; color: #fff;
+  font: 700 14px system-ui, sans-serif; cursor: pointer; }
+#garageStock .shop-bundle small { margin-left: 8px; color: #c58bff; }
+#garageStock .shop-bundle:disabled { opacity: .5; cursor: default; }
+#garageStock .shop-bundle { display: block; text-align: center; }

@@ -304,7 +304,8 @@ const rankedUI = (() => {
   function enter() { show(); return connect(); }
   function queueAppearance() {
     if (!state?.queueLook) return {};
-    const look = equippedRaceLook();
+    // The Ranked server only knows the older parts: send newer ones as the default.
+    const look = equippedRaceLook().map((part, i) => part < RANKED_LOOK_SIZES[i] ? part : 0);
     if (!state.queueBadge) {
       // The first appearance-aware release recognizes seven bodies and 28 paints.
       const oldSizes = [7,28,9,7,6];

@@ -114,3 +114,11 @@
 @media (pointer: coarse) {
   #trackCards [data-board], #trackCards [data-gact="board"], #board .board-actions button { min-height: 44px; }
 }
+
+/* Ten drivers a page */
+#board .board-pages { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; font-weight: 700; }
+#board .board-pages span { min-width: 9em; text-align: center; color: #dfe6ef; }
+#board .board-page { min-width: 40px; min-height: 34px; padding: 4px 10px; border: 2px solid #5c6b82; background: #263247; color: #fff;
+  font: inherit; cursor: pointer; }
+#board .board-page:hover:not(:disabled) { background: #364762; }
+#board .board-page:disabled { opacity: .4; cursor: default; }

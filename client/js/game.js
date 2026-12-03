@@ -105,14 +105,14 @@ if (!unlocked(G.trackIdx)) G.trackIdx = 0;
 
 // time of day and weather: chosen on the track screen; daily, party and training races are always daytime
 const userCond = def => ({ time: def && def.world === 'city' ? 'night' : settings.time, weather: settings.weather });
-const raceCond = (def, mode) => ['daily', 'party', 'tutorial'].includes(mode) ? { time: def.world === 'city' ? 'night' : 'day', weather: 'clear' } : userCond(def);
+const raceCond = (def, mode) => ['daily', 'party', 'tutorial', 'endless'].includes(mode) ? { time: def.world === 'city' ? 'night' : 'day', weather: 'clear' } : userCond(def);
 const sameCond = (a, b) => (a.time || 'day') === (b.time || 'day') && (a.weather || 'clear') === (b.weather || 'clear');
 function loadTrack(def, opts = {}, track = null) {
   if (opts.editor && !builderAllowed()) return;
   G.def = def;
-  G.trk = track || buildTrack(def.code);
+  G.trk = track || def.endlessTrack || buildTrack(def.code);
   if (!opts.cond && def.world === 'city') opts = Object.assign({}, opts, { cond: { time: 'night', weather: 'clear' } });
-  G.world = buildWorld(G.trk, def.world, opts);
+  G.world = def.endlessWorld || buildWorld(G.trk, def.world, opts);
   car.gripMul = opts.cond && opts.cond.weather === 'rain' ? 0.86 : 1;   // wet roads: a little less grip
   setWorld(G.world);
   G.best = G.mode !== 'ranked' && !G.challenge && (def.medals || def.custom || def.tutorial)
@@ -130,7 +130,7 @@ function applyCar() {
 }
 function equipCar(look, version = HANDLING_VERSION) {
   G.carModel = carModelFor(look[0], look[1], look[2], look[3] || 0, look[4] || 0);
-  car.cls = CLASSES[carClassIndex(look[0], version)];
+  car.cls = classFor(look[0], version);
 }
 function resetRun() {
   clearSteeringHistory();
@@ -152,11 +152,11 @@ function beginGhostChallenge(spec) {
 function startRace(def, mode, challenge = null, boardRival = null) {
   if (mode === 'test' && !editingDraft()) return;
   if (mode === 'ranked' || G.mode === 'ranked') return;
-  if (mode === 'showcase') G.showcaseBack = G.overlay === 'ghostHub' ? 'ghostHub' : G.screen === 'menu' ? 'menu' : 'modes';
+  if (mode === 'showcase') G.showcaseBack = G.overlay === 'ghostHub' ? 'ghostHub' : G.screen === 'menu' ? 'menu' : G.screen === 'tracks' ? 'tracks' : 'modes';
   G.challenge = challenge;
   G.mode = mode;
   const rival = challenge?.run ?? boardRival;
-  const solo = !rival && ['campaign','daily','tutorial','gallery','import','showcase'].includes(mode);
+  const solo = !rival && ['campaign','daily','tutorial','gallery','import','showcase','endless'].includes(mode);
   const look = challenge ? challenge.run.car.slice() : equippedRaceLook(solo);
   G.race.look = look;
   G.race.handlingVersion = rivalHandlingVersion(look[0], rival);
@@ -177,6 +177,8 @@ function ownerRaceAccessLost() {
 }
 function restart() {
   if (G.screen !== 'race' || G.mode === 'ranked') return;
+  // Endless Rush: a retry is a whole new run from stage 1 (the old pieces have fallen).
+  if (G.mode === 'endless' && Endless.needsFreshRun) { startRace(Endless.startRun(), 'endless'); return; }
   resetRun();
   const r = G.race;
   r.firstRaceGuide = G.mode === 'campaign' && G.def === TRACKS[0] && !G.best && !stats.finishes &&
@@ -195,9 +197,11 @@ function restart() {
   ui.trackLabel.textContent = (G.mode === 'test' ? (G.def.practice ? 'Test from here: ' : 'Test drive: ') : '') + G.def.name;
   ui.cpDots.innerHTML = '';
   for (let k = 0; k < G.trk.cpCount; k++) ui.cpDots.appendChild(document.createElement('i'));
+  $('cpLabel').textContent = 'CHECKPOINTS'; $('cpBox').classList.remove('danger');
+  if (G.mode === 'knockout') Knockout.reset();
 }
 function respawn() {
-  if (G.mode === 'ranked') return;
+  if (G.mode === 'ranked' || G.mode === 'endless') return;
   const r = G.race;
   if (r.state === 'finished') return restart();
   if (r.state !== 'running') return;
@@ -213,6 +217,7 @@ function checkGates() {
   for (const t of gatesAt(G.trk, car.pos)) {
     if (t.type === 'cp' && !r.cps.has(t)) {
       r.cps.add(t); r.lastCp = t; r.splits.push(r.steps);
+      if (G.mode === 'knockout') { Knockout.checkpoint(t, r.steps); sound.chime(true); buzz(15); if (r.state !== 'running') return; continue; }
       const k = r.splits.length - 1;
       let ahead = null;
       if (G.challenge) {
@@ -230,6 +235,7 @@ function checkGates() {
       } else showSplit(fmt(r.steps * DT), 'info');
       sound.chime(ahead); buzz(15);
     } else if (t.type === 'finish') {
+      if (G.mode === 'endless') { Endless.stageClear(t); return; }
       if (G.challenge && G.challenge.run.finishGate !== t.idx) continue;
       if (r.cps.size >= G.trk.cpCount) { finish(t); return; }
       else if (!r.missingShown) { r.missingShown = true; showSplit('MISSED A CHECKPOINT · ' + keyName('cp'), 'bad', 3000); }
@@ -289,6 +295,11 @@ function finish(gate) {
     }
   });
   const sec = result.steps * DT, m = medalIndex(def, sec);
+  if (earnsCoins) raceCoins(def, m).then(coins => {
+    if (coins && G.screen === 'race' && r.state === 'finished' && r.lastRun === result)
+      ui.finUnlock.textContent = [ui.finUnlock.textContent, '+' + coins + ' medal coins'].filter(Boolean).join(' · ');
+  });
+  if (!def.practice && G.mode !== 'test') dayBonus();
   const nextMedal = m < 0 ? MEDAL_NAMES.length - 1 : m - 1;
   const target = def.medals?.[nextMedal], name = MEDAL_NAMES[nextMedal];
   $('finMedalGap').textContent = !G.challenge && !def.tutorial && !def.practice && Number.isFinite(target) && name
@@ -296,6 +307,7 @@ function finish(gate) {
   captureShareableRun(def, result);
   if (G.mode === 'test' && !def.practice) rememberAuthorRun(def, result);
   $('retryBtn').firstElementChild.textContent = G.challenge ? 'REMATCH · R' : 'RETRY · R';
+  $('finishHeading').textContent = 'Finish time'; $('finReplayBtn').classList.remove('hidden'); $('finBoardBtn').classList.add('hidden');
   if (G.challenge) {
     const rival = G.challenge, delta = result.steps - rival.run.steps;
     const margin = (Math.abs(delta) * DT).toFixed(3) + ' s';
@@ -365,6 +377,7 @@ function finish(gate) {
   const exitLabel = { test: 'EDITOR', daily: 'DAILY TRACK', tutorial: 'ALL RACES' }[G.mode];
   ui.finMenuBtn.firstElementChild.textContent = (G.mode === 'showcase' ? showcaseExitLabel() : exitLabel || 'TRACKS') + ' · ESC';
   if (G.mode === 'party') { online.partyFinished(r.steps); return; }
+  if (G.mode === 'knockout') Knockout.finished(result);
   revealFinish(result);
 }
 function revealFinish(result) {
@@ -398,9 +411,11 @@ function simStep(inp, tickEnd) {
       if (r.steps % GHOST_EVERY === 0) recordFrame(r.frames);
       r.steps++;
       trackStats(inp);
+      if (G.mode === 'endless') Endless.tick();
       checkGates();
     }
     if (car.pos[1] < G.trk.minY - 12 && !car.loop) {
+      if (G.mode === 'endless' && r.state === 'running') { Endless.fell(); return; }
       if (r.state === 'finished') { car.vel = [0, 0, 0]; car.prevPos = car.pos.slice(); }
       else { const hadCp = !!r.lastCp; respawn(); if (G.mode === 'tutorial') showSplit(hadCp ? 'OOPS! BACK TO THE LAST CHECKPOINT' : 'OOPS! FELL OFF, TRY AGAIN', 'info', 2600); }
     }
@@ -453,14 +468,12 @@ const CHALLENGES = [
   { id: 'cars', name: 'Car Collector', desc: 'Finish a track with Comet, Brick and Dart', p: () => stats.cars.slice(0, 3).filter(Boolean).length / 3 },
   { id: 'daily', name: 'Daily Driver', desc: 'Finish 5 daily tracks', p: () => stats.dailyDates.length / 5 },
   { id: 'builder', name: 'Architect', desc: 'Finish a track with 25+ pieces from the gallery, a shared code, or the editor', p: () => stats.bigTrack / 25 },
-  { id: 'photo', name: 'Photographer', desc: 'Save 3 photos', p: () => stats.photos / 3 },
-  { id: 'party', name: 'Party Animal', desc: 'Finish a party race with friends', p: () => Math.min(1, stats.parties) },
-].filter(c => c.id !== 'party' || typeof window.claude?.use === 'function' || stats.parties > 0 || stats.done.includes('party'));
+];
 // ---- rewards: paints, stripes, wheels, stickers and a 4th car, earned by playing
 const REWARDS = [
   { kind: 'wheel', i: 1, name: 'BLACK WHEELS', need: 'medals', n: 3 }, { kind: 'paint', i: 9, name: 'LIME PAINT', need: 'medals', n: 4 },
   { kind: 'sticker', i: 2, name: 'STAR STICKER', need: 'medals', n: 6 }, { kind: 'wheel', i: 2, name: 'WHITE WHEELS', need: 'medals', n: 8 },
-  { kind: 'paint', i: 10, name: 'NEON PINK PAINT', need: 'medals', n: 10 }, { kind: 'car', i: 3, name: 'BOLT CAR (DRIFT CLASS)', need: 'medals', n: 12 },
+  { kind: 'paint', i: 10, name: 'NEON PINK PAINT', need: 'medals', n: 10 }, 
   { kind: 'sticker', i: 3, name: 'FLAMES STICKER', need: 'medals', n: 16 }, { kind: 'paint', i: 11, name: 'PEARL PAINT', need: 'medals', n: 20 },
   { kind: 'accent', i: 6, name: 'GOLD STRIPES', need: 'golds', n: 3 }, { kind: 'wheel', i: 4, name: 'GOLD WHEELS', need: 'golds', n: 6 },
   { kind: 'paint', i: 12, name: 'GOLD PAINT', need: 'golds', n: 12 }, { kind: 'sticker', i: 5, name: 'CHECKER STICKER', need: 'authors', n: 1 },
@@ -494,6 +507,29 @@ function checkRewards(quiet) {   // returns the names of rewards that just opene
   stats.rewardsSeen = stats.rewardsSeen.concat(fresh.map(r => r.name)); saveStats();
   if (!quiet) fresh.forEach((r, k) => setTimeout(() => { toast('🎁 NEW REWARD: ' + r.name + ' · SEE THE GARAGE'); sound.beep(1568, 0.18); }, 2600 + k * 1800));
   return fresh.map(r => r.name);
+}
+// ---- coins for racing, besides challenges: medals (once per track and medal), the daily track, and a bonus for
+// playing every day (more for each day in a row). Endless Rush stages and Knockout places pay in their own files.
+const MEDAL_COINS = [30, 20, 15, 15];   // author, gold, silver, bronze
+const STREAK_COINS = [20, 30, 40, 50, 60, 80, 100];
+async function raceCoins(def, medal) {
+  if (!RushEconomy.available) return 0;
+  const key = trackRecordKey(def), where = def.daily ? 'daily:' + def.date : 'medal:' + key;
+  let coins = 0;
+  if (medal >= 0) for (let k = 3; k >= medal; k--) coins += (await RushEconomy.awardOnce(where + ':' + k, MEDAL_COINS[k])).coins || 0;
+  if (def.daily) coins += (await RushEconomy.awardOnce('daily:' + def.date + ':finish', 25)).coins || 0;
+  return coins;
+}
+async function dayBonus() {
+  const today = dayString();
+  if (!RushEconomy.available || RushEconomy.claimed('day:' + today)) return 0;
+  const streak = stats.lastPlay === dayString(-1) ? (stats.playStreak || 0) + 1 : stats.lastPlay === today ? stats.playStreak || 1 : 1;
+  const result = await RushEconomy.awardOnce('day:' + today, STREAK_COINS[Math.min(streak, 7) - 1]);
+  if (result.coins) {
+    stats.playStreak = streak; stats.lastPlay = today; saveStats();
+    setTimeout(() => toast('Daily bonus · ' + (streak > 1 ? streak + ' days in a row' : 'first race today') + ' · +' + result.coins + ' coins'), 1800);
+  }
+  return result.coins || 0;
 }
 const pendingChallengeCoins = new Set();
 async function checkChallenges(restore = false) {
@@ -775,7 +811,7 @@ const SCREENS = ['menu', 'modes', 'ranked', 'tracks', 'garage', 'editor', 'studi
 const OVERLAYS = ['pause', 'settings', 'finish', 'codeBox', 'photoBox', 'board', 'ghostHub'];
 const usesMenuGrid = screen => screen === 'menu' || screen === 'modes' || screen === 'ranked' || screen === 'studio';
 function setScreenVisibility(name) {
-  if (name === 'editor' && !(builderAllowed() && G.editor)) { globalThis.StudioUI?.enter(); return; }
+  if (name === 'editor' && !G.editor) { openDraft(); return; }
   G.screen = name;
   for (const s of SCREENS) { const el = $(s); if (el) el.classList.toggle('hidden', s !== name); }
   ui.hud.classList.toggle('hidden', name !== 'race');
@@ -785,7 +821,7 @@ function setScreenVisibility(name) {
   hideOverlay();
 }
 function showScreen(name) {
-  if (name === 'editor' && !(builderAllowed() && G.editor)) { globalThis.StudioUI?.enter(); return; }
+  if (name === 'editor' && !G.editor) { openDraft(); return; }
   if (G.screen === 'studio' && name !== 'studio') globalThis.StudioUI?.clearSecrets();
   const keepGrid = usesMenuGrid(name) && usesMenuGrid(G.screen) && G.world?.homeGrid;
   setScreenVisibility(name);
@@ -926,17 +962,29 @@ $('trackCards').addEventListener('click', e => {
   startRace(TRACKS[k], 'campaign');
 });
 // ---- garage
-const CLASS_TEXT = ['Balanced steering. Easy to straighten after a slide.', 'Strong grip for tight corners and icy roads.',
-                    'High straight-line speed, with light grip through tight turns.', 'Kicks the tail out easily and holds the deepest slide.',
-                    'Short gearing helps this dune buggy launch hard and grip loose surfaces.',
-                    'This fastback turns in quickly, with less power on the straights.',
-                    'Strong straight-line acceleration and heavier steering in the bends.',
-                    'Holds wide, controlled slides. Allow time for the tires to regain grip.',
-                    'Short gearing and tight steering suit climbs and hairpins.',
-                    'Slow off the line, with long gearing for fast straights.',
+const CLASS_TEXT = ['Good at everything and easy to drive. A great first car.',
+                    'Sticks to the road through tight corners. Gives up a little top speed.',
+                    'The fastest car on a long straight. Brake early: it slides wide in the bends.',
+                    'Throws the tail out on the drift button and catches the slide easily.',
+                    'Grips on ice and snow like no other car, and pulls hard out of slow corners.',
+                    'Turns in the moment you steer and can change direction in the air.',
+                    'Gets the biggest push from every boost pad.',
+                    'Steers best in the air: line up landings after every jump.',
+                    'The quickest car from a standstill and up ramps. Lower top speed.',
+                    'Huge top speed and the strongest brakes. Slow to pick up speed.',
                     'Owner-only solo car. Quickest launch, highest top speed and shortest braking distance.'];
-const garageAccents = ['White','Black','Yellow','Red','Blue','Orange','Gold','Neon green','Pink'];
-let garageStyle = null, garagePage = 'body', garageItem = RushEconomy.catalog[0].id;
+// Garage bars: each quality scored 1-10 against the other cars.
+const CAR_QUALITIES = [['Top speed', c => c.MAXV], ['Acceleration', c => c.ENGINE], ['Grip', c => c.GRIP], ['Steering', c => c.YAW],
+  ['Drift', c => c.DRIFTYAW * c.CATCH / c.DRIFTGRIP], ['Boost', c => c.BOOST ?? 48], ['Air control', c => c.AIR ?? 1.5],
+  ['Ice grip', c => c.ICEGRIP], ['Brakes', c => c.BRAKE ?? 46]];
+function carScores(cls) {
+  return CAR_QUALITIES.map(([label, get]) => {
+    const all = CARS_V6.slice(0, OWNER_CAR_STYLE).map(get), lo = Math.min(...all), hi = Math.max(...all);
+    return [label, clamp(Math.round(1 + 9 * (get(cls) - lo) / Math.max(1e-9, hi - lo)), 1, 10)];
+  });
+}
+const garageAccents = ['White','Black','Yellow','Red','Blue','Orange','Gold','Neon green','Pink'].concat(RushCollection.ofKind('accent').map(item => item.name));
+let garageStyle = null, garagePage = 'body', garageItem = null;
 let garageWalletReady = false, garageBusy = false, garageManualOrbit = false;
 let garageFraming = null;
 let garagePack = 'garage', crateItemId = null, crateWon = false, crateOwnedOnly = false;
@@ -945,9 +993,10 @@ const packPart = (kind, index) => RushCollection.items.find(item => item.kind ==
 const garageField = kind => kind === 'car' ? 'style' : kind;
 const packFor = item => item.kind === 'car' ? 'body' : 'garage';
 const crateSelection = () => RushCollection.items.find(item => item.id === crateItemId);
-const partType = item => ({car:'Car', paint:item.rear ? 'Gradient' : 'Solid paint', wheel:'Wheels', tag:'Nametag', tagColor:'Nametag color'})[item.kind];
+const partType = item => ({car:'Car', paint:item.rear ? 'Gradient' : 'Solid paint', wheel:'Wheels', accent:'Stripes', tag:'Nametag', tagColor:'Nametag color'})[item.kind];
 const partEquipped = item => item.kind === 'tag' ? RushEconomy.tagId === item.id : item.kind === 'tagColor' ? RushEconomy.tagColorId === item.id : item.kind === 'car' ? soloBody() === item.index : carPrefs[garageField(item.kind)] === item.index;
-const shopName = item => item.kind === 'tag' ? item.name : item.name + (item.kind === 'wheel' ? ' wheels' : PAINTS[item.index].rear ? ' gradient' : ' paint');
+const shopName = item => item.kind === 'tag' ? item.name + ' nametag' : item.name + ({ wheel: ' wheels', accent: ' stripes', tagColor: ' nametag color', car: '' }[item.kind] ??
+  (PAINTS[item.index]?.rear ? ' gradient' : ' paint'));
 const garageMessage = text => { $('garageFeedback').textContent = text; };
 function equippedRaceLook(allowOwner = false) {
   return ['car','paint','accent','wheel','sticker'].map(kind => {
@@ -980,22 +1029,39 @@ function startGarage() {
   G.cam.orbit = 0.82; garageFraming = null; garageMessage(''); refreshGarage();
   $('garageTitle').focus({ preventScroll: true });
 }
+// The shop: today's 4 items and this week's 3 premium items (or all 3 as a bundle). Offers change by date.
+const shopOffers = () => { const o = RushEconomy.offers(); return o.daily.concat(o.weekly); };
+const shopEntry = id => shopOffers().find(entry => entry.id === id) || null;
+function timeLeft(ms) {
+  const h = Math.floor(ms / 3600000), d = Math.floor(h / 24);
+  return d >= 1 ? d + 'd ' + (h % 24) + 'h' : h >= 1 ? h + 'h ' + Math.floor(ms / 60000) % 60 + 'm' : Math.max(1, Math.ceil(ms / 60000)) + 'm';
+}
 function refreshGarageShop() {
-  const item = RushEconomy.catalog.find(entry => entry.id === garageItem);
+  const o = RushEconomy.offers();
+  if (!shopEntry(garageItem)) garageItem = o.daily[0]?.id;
+  const item = shopEntry(garageItem);
   const owned = RushEconomy.owns(item.id), equipped = owned && partEquipped(item);
   const canBuy = garageWalletReady && RushEconomy.available && RushEconomy.balance >= item.price;
-  $('garageStock').innerHTML = RushEconomy.catalog.map(entry => {
+  const card = entry => {
     const has = RushEconomy.owns(entry.id);
     const state = has ? (partEquipped(entry) ? 'Equipped' : 'Owned') : entry.price + ' coins';
-    const swatch = entry.kind === 'paint' ? ' style="background:' + paintSwatch(entry.index) + '"' : '';
-    return '<button data-garage-item="' + entry.id + '" aria-pressed="' + (item === entry) + '"><i class="shop-mark ' + entry.kind +
+    const swatch = entry.kind === 'paint' ? ' style="background:' + paintSwatch(entry.index) + '"' :
+      entry.kind === 'accent' || entry.kind === 'tagColor' ? ' style="background:' + entry.color + '"' :
+      entry.kind === 'wheel' && entry.rim ? ' style="background:radial-gradient(circle, rgb(' + entry.hub.map(v => v * 255 | 0) + ') 32%, rgb(' + entry.rim.map(v => v * 255 | 0) + ') 34%)"' : '';
+    return '<button data-garage-item="' + entry.id + '" aria-pressed="' + (item === entry) + '" class="rarity-' + (entry.rarity || 'common') + '"><i class="shop-mark ' + entry.kind +
       '" aria-hidden="true"' + swatch + '>' + (entry.kind === 'tag' ? 'ID' : '') + '</i><span>' + shopName(entry) + '</span><small>' + state + '</small></button>';
-  }).join('');
+  };
+  const bundle = RushEconomy.bundlePrice(), missing = o.weekly.filter(entry => !RushEconomy.owns(entry.id)).length;
+  $('garageStock').innerHTML =
+    '<div class="shop-head"><b>DAILY SHOP</b><span>New items in ' + timeLeft(o.dailyEndsIn) + '</span></div>' + o.daily.map(card).join('') +
+    '<div class="shop-head weekly"><b>WEEKLY SHOP</b><span>Changes in ' + timeLeft(o.weeklyEndsIn) + '</span></div>' + o.weekly.map(card).join('') +
+    (missing > 1 ? '<button class="shop-bundle" data-garage-bundle="1"' + (!garageWalletReady || !RushEconomy.available || RushEconomy.balance < bundle || garageBusy ? ' disabled' : '') +
+      '>Buy all ' + missing + ' for ' + bundle + ' coins <small>Save 20%</small></button>' : '');
   $('garageSelected').textContent = shopName(item);
-  const detail = item.kind === 'tag' ? 'Nametag preview' : 'On the preview car';
+  const detail = item.kind === 'tag' || item.kind === 'tagColor' ? 'Shown next to your name on leaderboards' : 'On the preview car';
   $('garagePrice').textContent = !garageWalletReady ? 'Opening wallet…' : !RushEconomy.available ? 'Wallet unavailable in this browser.' :
     owned ? (equipped ? 'Equipped' : 'Owned') : canBuy ? detail + ' · ' + item.price + ' coins' :
-    'Need ' + (item.price - RushEconomy.balance) + ' more coins. Earn coins in Challenges.';
+    'Need ' + (item.price - RushEconomy.balance) + ' more coins. Earn coins by racing: Endless Rush, Knockout, the daily track and challenges.';
   const action = $('garageBuy');
   action.disabled = garageBusy || !garageWalletReady || !RushEconomy.available || (owned ? equipped && item.kind !== 'tag' : !canBuy);
   action.textContent = garageBusy ? 'Saving…' : !owned ? 'Buy for ' + item.price + ' coins' :
@@ -1014,7 +1080,7 @@ function refreshGarageIdentity() {
 }
 function refreshGarageCrates() {
   const pack = RushCollection.packs.find(p => p.id === garagePack);
-  const pool = RushCollection.items.filter(i => !pack.kinds || pack.kinds.includes(i.kind));
+  const pool = RushCollection.items.filter(i => i.pack !== false && (!pack.kinds || pack.kinds.includes(i.kind)));
   const owned = pool.filter(i => RushEconomy.owns(i.id)).length;
   const item = crateSelection(), inspect = !!item;
   $('crateBrowse').classList.toggle('hidden', inspect);
@@ -1039,7 +1105,7 @@ function refreshGarageCrates() {
   $('crateSwitch').innerHTML = RushCollection.packs.map(p =>
     '<button data-pack="' + p.id + '" aria-pressed="' + (p.id === pack.id) + '"><i class="crate-box" aria-hidden="true"></i><span>' +
     p.name + '</span><small>' + p.price + ' coins</small></button>').join('');
-  $('cratePool').textContent = pack.id === 'body' ? 'One new car per pack.' : 'One new car, paint, wheel set, nametag or nametag color per pack.';
+  $('cratePool').textContent = pack.id === 'body' ? 'One new car per pack.' : 'One new paint, wheel set, stripe color, nametag or nametag color per pack.';
   $('crateCount').textContent = owned + ' of ' + pool.length + ' owned';
   $('crateOdds').innerHTML = RushEconomy.odds(pack.id).filter(row => pack.weights[row.rarity]).map(row =>
     '<span data-rarity="' + row.rarity + '">' + row.rarity + ' <b>' + Number(row.percent.toFixed(1)) + '%</b></span>').join('');
@@ -1052,7 +1118,7 @@ function refreshGarageCrates() {
   const available = garageWalletReady && RushEconomy.available, complete = owned === pool.length;
   const short = Math.max(0, pack.price - RushEconomy.balance);
   $('crateFunds').textContent = !garageWalletReady ? 'Opening wallet…' : !available ? 'Wallet unavailable in this browser.' :
-    complete ? 'You own every item in this pack.' : short ? 'Need ' + short + ' more coins. Earn 10 per Campaign or Daily finish, or complete challenges.' : '';
+    complete ? 'You own every item in this pack.' : short ? 'Need ' + short + ' more coins. Earn coins in Endless Rush, Knockout, the daily track, medals and challenges.' : '';
   const open = $('garageOpenCrate');
   open.disabled = garageBusy || !available || complete || short > 0;
   open.textContent = garageBusy ? 'Opening…' : complete ? 'Collection complete' : 'Open one · ' + pack.price + ' coins';
@@ -1070,7 +1136,7 @@ function garagePaintChoices(gradients) {
 }
 function refreshGarage() {
   if (garageStyle === null || (garageStyle === OWNER_CAR_STYLE && !ownerCarAllowed())) garageStyle = soloBody();
-  const focus = document.activeElement, st = garageStyle, cls = CLASSES[st], open = isOpen('car', st);
+  const focus = document.activeElement, st = garageStyle, cls = classFor(st), open = isOpen('car', st);
   $('garageBalance').textContent = garageWalletReady && RushEconomy.available ? RushEconomy.balance : '–';
   for (const b of $('garageTabs').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.garagePage === garagePage));
   for (const [page, id] of [['body','garageBody'],['livery','garageLivery'],['shop','garageShop'],['crates','garageCrates']]) $(id).classList.toggle('hidden', page !== garagePage);
@@ -1083,16 +1149,16 @@ function refreshGarage() {
     const locked = !isOpen('car', k);
     const sprite = k === OWNER_CAR_STYLE ? 'class="owner-car"' : 'style="--car-position:' + (100 * k / (OWNER_CAR_STYLE - 1)) + '%"';
     return '<button data-car-style="' + k + '" ' + sprite + ' aria-pressed="' + (k === st) + '" aria-label="' + name +
-      (locked ? ', locked' : ', ' + CLASSES[k].name + ' class') + '">' + name +
+      (locked ? ', locked' : ', ' + classFor(k).name) + '">' + name +
       (locked ? '<small>Locked</small>' : '') + '</button>';
   }).join('');
-  $('className').textContent = cls.name + ' CLASS';
+  $('className').textContent = cls.name + (cls.special ? ' · BEST AT: ' + cls.special.toUpperCase() : '');
   const packBody = packPart('car', st);
   $('classText').textContent = open || packBody ? CLASS_TEXT[st] : needText(rewardFor('car', st)) + ' to unlock this car.';
   $('garageBodyPack').classList.toggle('hidden', open || !packBody);
-  $('classStats').innerHTML = ['Top speed','Grip','Handling'].map((label, i) =>
-    '<div class="cst" aria-label="' + label + ' ' + cls.stats[i] + ' of 5"><span>' + label + '</span>' +
-    [1,2,3,4,5].map(k => '<i class="' + (k <= cls.stats[i] ? 'on' : '') + '"></i>').join('') + '</div>').join('');
+  $('classStats').innerHTML = carScores(cls).map(([label, score]) =>
+    '<div class="cst" aria-label="' + label + ' ' + score + ' of 10"><span>' + label + '</span><b><i style="width:' + score * 10 + '%"' +
+    (score >= 9 ? ' class="top"' : '') + '></i></b><em>' + score + '</em></div>').join('');
   $('rewardCount').textContent = REWARDS.filter(r => rewardProgress(r) >= r.n).length + ' / ' + REWARDS.length + ' challenge & medal rewards';
 
   const swatches = (kind, list, names, color) => list.map((entry, k) => {
@@ -1112,8 +1178,8 @@ function refreshGarage() {
   refreshGarageShop();
   if (garagePage === 'livery') refreshGarageIdentity();
   if (garagePage === 'crates') refreshGarageCrates();
-  const preview = garagePage === 'shop' ? RushEconomy.catalog.find(item => item.id === garageItem) : garagePage === 'crates' ? crateSelection() : null;
-  G.carModel = carModelFor(preview?.kind === 'car' ? preview.index : st, preview?.kind === 'paint' ? preview.index : carPrefs.paint, carPrefs.accent,
+  const preview = garagePage === 'shop' ? shopEntry(garageItem) : garagePage === 'crates' ? crateSelection() : null;
+  G.carModel = carModelFor(preview?.kind === 'car' ? preview.index : st, preview?.kind === 'paint' ? preview.index : carPrefs.paint, preview?.kind === 'accent' ? preview.index : carPrefs.accent,
     preview?.kind === 'wheel' ? preview.index : carPrefs.wheel, carPrefs.sticker);
   const color = RushCollection.colorFor(preview?.kind === 'tagColor' ? preview.id : RushEconomy.tagColorId);
   const tag = (preview?.kind === 'tag' ? preview.name : RushEconomy.tagName) || (color ? getRacingName() || 'Driver' : '');
@@ -1238,9 +1304,10 @@ function pick(kind, key, e) {
   const b = e.target.closest('[data-' + kind + ']'); if (!b) return;
   const k = +b.dataset[kind];
   if (!isOpen(kind, k)) {
-    const item = shopPart(kind, k);
-    if (item) { garageItem = item.id; garageSetPage('shop'); $('garageStock').querySelector('[data-garage-item="' + item.id + '"]').focus(); }
-    else if (packPart(kind, k)) { const part = packPart(kind, k); showCrateItem(packFor(part), part); }
+    const part = shopPart(kind, k) || packPart(kind, k), offer = part && shopEntry(part.id);
+    if (offer) { garageItem = offer.id; garageSetPage('shop'); $('garageStock').querySelector('[data-garage-item="' + offer.id + '"]').focus(); }
+    else if (part && part.kind !== 'car' && (shopPart(kind, k) || part.pack === false)) garageMessage(shopName(part) + ' is sold in the shop. It is not in today\u2019s shop: check back tomorrow.');
+    else if (part) showCrateItem(packFor(part), part);
     else { const r = rewardFor(kind, k); garageMessage(needText(r)); }
     return;
   }
@@ -1252,15 +1319,28 @@ $('accents').addEventListener('click', e => pick('accent', 'accent', e));
 $('wheels').addEventListener('click', e => pick('wheel', 'wheel', e));
 $('stickers').addEventListener('click', e => pick('sticker', 'sticker', e));
 $('garageTabs').addEventListener('click', e => { const b = e.target.closest('[data-garage-page]'); if (b) garageSetPage(b.dataset.garagePage); });
-$('garageStock').addEventListener('click', e => {
+$('garageStock').addEventListener('click', async e => {
+  const bundle = e.target.closest('[data-garage-bundle]');
+  if (bundle && !bundle.disabled && !garageBusy) {
+    garageBusy = true; refreshGarage();
+    let message = 'Could not save this change.';
+    try {
+      const result = await RushEconomy.purchaseBundle();
+      if (result.ok) message = result.reason === 'owned' ? 'You already own this week\u2019s items.' : 'Bundle bought: ' + result.items.map(shopName).join(', ') + '.';
+      else if (result.reason === 'funds') message = 'Insufficient coins.';
+    } finally { garageBusy = false; if (G.screen === 'garage') { refreshGarage(); garageMessage(message); } }
+    return;
+  }
   const b = e.target.closest('[data-garage-item]'); if (!b) return;
   garageItem = b.dataset.garageItem; garageMessage(''); refreshGarage(); sound.click();
 });
 $('garageBuy').addEventListener('click', async () => {
   if (garageBusy || $('garageBuy').disabled) return;
-  const item = RushEconomy.catalog.find(entry => entry.id === garageItem);
+  const item = shopEntry(garageItem);
+  if (!item) return;
   const owned = RushEconomy.owns(item.id);
   const remove = owned && item.kind === 'tag' && partEquipped(item);
+  if (owned && item.kind !== 'tag') { equipCollectionItem(item); return; }
   garageBusy = true; refreshGarage();
   let message;
   try {
@@ -1291,11 +1371,17 @@ function garageFrame() {
   garageFraming = { width: innerWidth, height: innerHeight, aspect, portrait, distance, shiftX: start / innerWidth };
   return garageFraming;
 }
-RushEconomy.ready.then(available => {
+RushEconomy.ready.then(async available => {
+  // Mantis, Kestrel and Typhoon moved into the Body Pack: players who already drove one keep it.
+  if (!stats.packCarsKept && RushEconomy.available) {
+    const kept = [[4, 'car-mantis'], [5, 'car-kestrel'], [6, 'car-typhoon']].filter(([i]) => stats.cars[i] || carPrefs.style === i).map(([, id]) => id);
+    const result = kept.length ? await RushEconomy.grant(kept) : { ok: true };
+    if (result.ok) { stats.packCarsKept = true; saveStats(); }
+  }
   garageWalletReady = true;
   if (available) {
     const invalid = RushEconomy.catalog.concat(RushCollection.items).filter(item =>
-      ['car','paint','wheel'].includes(item.kind) && carPrefs[garageField(item.kind)] === item.index && !RushEconomy.owns(item.id));
+      ['car','paint','wheel','accent'].includes(item.kind) && carPrefs[garageField(item.kind)] === item.index && !RushEconomy.owns(item.id));
     if (invalid.length) {
       for (const item of invalid) carPrefs[garageField(item.kind)] = 0;
       store.set('car', carPrefs);
@@ -1413,7 +1499,7 @@ function act(a, el) {
     case 'rotateOk': document.body.classList.add('rotateok'); break;
     case 'campaign': if (tabWorld === 'community') tabWorld = TRACKS[G.trackIdx].world; showScreen('tracks'); break;
     case 'community':
-      tabWorld = 'community'; showScreen('tracks'); online.connect(true); globalThis.StudioUI?.browse(); break;
+      tabWorld = 'community'; showScreen('tracks'); online.connect(true); online.loadTracks(); break;
     case 'retryOnline': online.connect(true); break;
     case 'daily': showScreen('daily'); break;
     case 'dailyGo': startRace(G.dailyDef || dailyDef(), 'daily'); break;
@@ -1421,33 +1507,34 @@ function act(a, el) {
     case 'share': { const def = G.def && G.def.daily ? G.def : (G.dailyDef || dailyDef()); const t = shareText(def); if (t) copyText(t, 'Result copied. Paste it to your friends!'); else toast('Finish the daily track first', true); break; }
     case 'challenges': showScreen('challenges'); break;
     case 'garage': showScreen('garage'); break;
-    case 'editor': globalThis.StudioUI?.enter(); break;
+    case 'editor': openDraft('editor'); break;
+    case 'ownerSignIn': globalThis.StudioUI?.enter(); break;
     case 'studioManage': globalThis.StudioUI?.manage(); break;
     case 'studioBack': globalThis.StudioUI?.back(); break;
-    case 'studioRetryTracks': globalThis.StudioUI?.browse(); break;
-    case 'studioMoreTracks': globalThis.StudioUI?.browse(true); break;
+    case 'studioRetryTracks': online.loadTracks(true); break;
     case 'ghostHub': openGhostHub(); break;
     case 'ghostBack': closeGhostHub(); break;
     case 'showcaseRace': startRace(SHOWCASE, 'showcase'); break;
-    case 'showcaseEdit': globalThis.StudioUI?.enter('editor.showcase', SHOWCASE); break;
+    case 'showcaseEdit': openDraft('editor.showcase', SHOWCASE); break;
     case 'ghostImport': openGhostInput($('ghostImport').value); break;
     case 'ghostGo': acceptGhost(); break;
     case 'shareGhost': shareFinishedRun(); break;
     case 'ghostMake': makeGhostInvite(); break;
     case 'ghostCopy': copyGhostInvite(); break;
     case 'ghostPortable': usePortableGhostCode(); break;
-    case 'party':
-      if (online.hasRoom) online.openParty(); break;
     case 'settings': openSettings(null); break;
     case 'back': backToMenu(); break;
     case 'resume': resume(); break;
     case 'restart': restart(); break;
     case 'pset': openSettings('pause'); break;
-    case 'photo': startReplay('photo'); break;
     case 'quit': quitRace(); break;
     case 'retry': restart(); break;
-    case 'replay': startReplay('finish'); break;
+    case 'replay': if (G.mode !== 'endless') startReplay('finish'); break;
+    case 'endless': startEndless(); break;
+    case 'knockout': Knockout.start(); break;
+    case 'endlessBoard': online.openEndlessBoard(dayString(), el); break;
     case 'next':
+      if (G.mode === 'knockout') { Knockout.start(); break; }
       if (G.mode === 'tutorial') { G.trackIdx = 0; tabWorld = 'valley'; startRace(TRACKS[0], 'campaign'); break; }
       G.trackIdx++; store.set('lastTrack', TRACKS[G.trackIdx].id); startRace(TRACKS[G.trackIdx], 'campaign'); break;
     case 'undo': editorUndo(); break;
@@ -1467,7 +1554,6 @@ function act(a, el) {
     case 'rpRestart': if (G.replay) { seekReplay(0); G.replay.playing = true; refreshReplayButtons(); } break;
     case 'rpSpeed': if (G.replay) { G.replay.speed = G.replay.speed === 1 ? 0.5 : G.replay.speed === 0.5 ? 0.25 : 1; refreshReplayButtons(); } break;
     case 'rpHide': $('replay').classList.add('hideui'); break;
-    case 'rpShot': if (G.replay) G.replay.photoPending = true; break;
     case 'rpExit': exitReplay(); break;
     case 'boardClose': closeBoardOverlay(); break;
   }
@@ -1476,6 +1562,7 @@ function closeBoardOverlay() {
   const board = $('board').querySelector('.leaderboard-panel') && online._O.board;
   hideOverlay();
   if (!board) return;
+  if (board.endless && G.screen === 'race' && G.race.state === 'finished') { showOverlay('finish'); return; }
   let trigger = board.trigger;
   if (G.screen === 'daily') trigger = $('dBoardBtn');
   else if (G.screen === 'tracks') {
@@ -1556,10 +1643,12 @@ if (gameServer.state === 'unknown') (async () => {
 function refreshModes() {
   const noServer = gameServer.state === 'missing';
   $('mRankedCard').classList.toggle('hidden', noServer);
-  $('mCommunityCard').classList.toggle('hidden', noServer);
-  if (noServer && ['ranked', 'community'].includes(modeChooser.dataset.preview)) modeChooser.dataset.preview = 'campaign';
+  if (noServer && modeChooser.dataset.preview === 'ranked') modeChooser.dataset.preview = 'campaign';
   let medals = 0; TRACKS.forEach(t => { if (bestMedal(t) >= 0) medals++; });
   $('mCampaign').textContent = medals + '/' + TRACKS.length + ' TRACKS WITH A MEDAL';
+  const endlessDay = Endless.bestToday, endlessEver = Endless.bestEver;
+  $('endlessBest').textContent = endlessDay ? 'BEST TODAY ' + Endless.distanceText(endlessDay) + (endlessEver > endlessDay ? ' · ALL-TIME ' + Endless.distanceText(endlessEver) : '')
+    : endlessEver ? 'ALL-TIME BEST ' + Endless.distanceText(endlessEver) : '';
   const tb = bestFor(TRAINING);
   $('mTraining').textContent = stats.tutorialDone ? 'DONE ✓' + (tb ? ' · BEST ' + fmt(tb.steps * DT) : '') : 'START HERE IF YOU ARE NEW';
   try {
@@ -1578,21 +1667,17 @@ function refreshModes() {
     $('mDailyBest').textContent = '';
     $('mDaily').hidden = true;
   }
-  const party = online.hasRoom, players = online.onlineCount();
-  $('mPartyCard').classList.toggle('hidden', !party);
-  if (!party && modeChooser.dataset.preview === 'party') modeChooser.dataset.preview = 'campaign';
-  $('mParty').textContent = party ? players + ' PLAYER' + (players === 1 ? '' : 'S') + ' ONLINE NOW' : '';
   const status = online.galleryStatus;
   if (status === 'live') {
     const count = online.galleryCount();
     $('mCommunity').textContent = count + ' TRACK' + (count === 1 ? '' : 'S') + ' TO PLAY';
   } else {
-    $('mCommunity').textContent = { idle: 'BROWSE TRACKS', loading: 'CONNECTING…', cached: 'CACHED TRACKS',
-      offline: 'OFFLINE', slow: 'SERVER IS SLOW', error: 'CONNECTION UNAVAILABLE' }[status];
+    $('mCommunity').textContent = { idle: 'STAFF PICKS AND PLAYER TRACKS', loading: 'CONNECTING…', cached: 'CACHED TRACKS',
+      offline: 'OFFLINE', slow: 'SERVER IS SLOW', error: 'STAFF PICKS' }[status] || 'STAFF PICKS AND PLAYER TRACKS';
   }
 }
 function showcaseExitLabel() {
-  return { menu: 'MENU', modes: 'ALL RACES', ghostHub: 'GHOST HUB' }[G.showcaseBack];
+  return { menu: 'MENU', modes: 'ALL RACES', ghostHub: 'GHOST HUB', tracks: 'TRACKS' }[G.showcaseBack];
 }
 function pause() {
   if (G.mode === 'ranked') { rankedUI.confirmLeave(); return; }
@@ -1620,6 +1705,8 @@ function quitRace() {
     return;
   }
   if (G.mode === 'test') { enterEditor(); return; }
+  if (G.mode === 'endless') { Endless.clear(); G.mode = 'campaign'; showScreen('modes'); return; }
+  if (G.mode === 'knockout') { Knockout.clear(); G.mode = 'campaign'; showScreen('modes'); return; }
   if (G.mode === 'daily') { showScreen('daily'); return; }
   if (G.mode === 'tutorial') { showScreen('modes'); return; }
   if (G.mode === 'party') { online.backToParty(); return; }
@@ -1847,12 +1934,12 @@ function makeEditorState(slot, saved, name) {
     issue: null, marker: null, yaw: 0.8, pitch: 0.75, dist: 120, all: false, clearArm: 0 };
 }
 const editorDrafts = new Map();
-const builderAllowed = () => !!globalThis.StudioUI?.allowed();
+// The Track Editor is free for everyone. (Track Studio access now only matters for the owner car.)
+const builderAllowed = () => true;
 const editingDraft = () => G.screen === 'editor' && !!G.editor && builderAllowed();
 function releaseDraft() { G.editor = null; editorDrafts.clear(); authorRuns.clear(); }
 
 function openDraft(slot = 'editor', template) {
-  if (!builderAllowed()) { globalThis.StudioUI?.enter(slot, template); return; }
   if (G.editor) editorDrafts.set(G.editor.slot, G.editor);
   if (!editorDrafts.has(slot)) {
     const seed = template ? { code: template.code, theme: template.world } : editorSeed;
@@ -1864,7 +1951,7 @@ function openDraft(slot = 'editor', template) {
   enterEditor();
 }
 function editorDef() { if (!builderAllowed() || !G.editor) return null; return { id: 'custom', custom: true, name: G.editor.name, world: G.editor.theme, code: G.editor.toks.join(' '), medals: null }; }
-function enterEditor() { if (!builderAllowed() || !G.editor) { globalThis.StudioUI?.enter(); return; } loadTrack(editorDef(), { editor: true }); showScreen('editor'); refreshEditor(); }
+function enterEditor() { if (!G.editor) { openDraft(); return; } loadTrack(editorDef(), { editor: true }); showScreen('editor'); refreshEditor(); }
 const pieceNames = new Map([['S', 'Start'], ...PIECES.map(p => [p.t, p.name])]);
 function editorTimeline() {
   const ed = G.editor, list = $('pieceList'), selected = ed.selected, warning = ed.issue;
@@ -2211,7 +2298,6 @@ function onKey(code, key = '') {
     if (code === 'Escape') exitReplay();
     else if (code === 'Space') rpToggle();
     else if (code === 'KeyH') $('replay').classList.toggle('hideui');
-    else if (code === 'KeyP') rp.photoPending = true;
     else if (code === 'ArrowLeft' && rp.length) seekReplay(rp.t - 2);
     else if (code === 'ArrowRight' && rp.length) seekReplay(rp.t + 2);
     else if (code === 'KeyC') { const order = ['auto', 'chase', 'track', 'orbit', 'free']; rp.cam = rp.from === 'photo' ? 'free' : order[(order.indexOf(rp.cam) + 1) % order.length]; rp.spot = null; refreshReplayCams(); }
@@ -2646,11 +2732,13 @@ function updateHUD(speed) {
   else if (firstCue) ui.target.textContent = firstCue;
   else if (r.state === 'ready') ui.target.textContent = keyName('gas').toUpperCase() + ' TO START';
   else if (G.challenge) ui.target.textContent = G.challenge.name + ' · ' + fmt(G.challenge.run.steps * DT);
+  else if (G.mode === 'knockout') ui.target.textContent = Knockout.hudText();
   else if (def.medals) {
     const pb = G.best ? G.best.steps * DT : Infinity, next = [3, 2, 1, 0].find(q => pb > def.medals[q]);
     ui.target.innerHTML = next != null ? medalDot(next) + MEDAL_NAMES[next] + ' TARGET<b>' + fmt(def.medals[next]) + '</b>' : medalDot(0) + 'ALL MEDALS EARNED';
   } else ui.target.innerHTML = G.mode === 'party' ? 'PARTY RACE' : G.mode === 'tutorial' ? '🎓 TRAINING' : 'TEST DRIVE';
   ui.hint.style.opacity = (G.mode !== 'ranked' && !r.firstRaceGuide && r.runs <= 1 && r.steps < 120 * 8 && activeInput === 'keyboard') ? 1 : 0;
+  if (G.mode === 'endless') Endless.hud();
 }
 
 // ---------------------------------------------------------------------
@@ -2762,7 +2850,11 @@ function frame(now) {
     const opponent = RankedRace.ghost(eye, cam.target);
     if (opponent) ghosts.push(opponent);
   }
-  if (G.screen === 'race' && (settings.ghost || G.challenge) && G.race.state !== 'idle') {
+  if (G.screen === 'race' && G.mode === 'knockout' && G.race.state !== 'idle') {
+    const steps = G.race.state === 'finished' ? G.race.finishSteps : G.race.steps;
+    Knockout.ghosts(ghosts, pos, steps + (G.race.state === 'running' && !G.race.paused ? acc / DT : 0), (run, at) => ghostFrom(run, at));
+  }
+  if (G.screen === 'race' && G.mode !== 'knockout' && (settings.ghost || G.challenge) && G.race.state !== 'idle') {
     const steps = G.race.state === 'finished' ? G.race.finishSteps : G.race.steps;
     const add1 = (b, tint) => {
       const pinned = G.challenge && b === G.rivalGhost;
@@ -2809,6 +2901,7 @@ function frame(now) {
   const vig = G.screen === 'race' ? 0.12 + cam.kick * 0.16 : 0.35;
   if (Math.abs(vig - (G.vigOp ?? -1)) > 0.02) { G.vigOp = vig; $('vig').style.opacity = vig.toFixed(2); }
   const peers = typeof online !== 'undefined' && G.screen === 'race' && G.mode === 'party' ? online.peerCars(dt) : [];
+  if (G.mode === 'endless' && G.screen === 'race') Endless.frame(G.race.paused ? 0 : dt);
   G.pv = renderFrame({
     eye, target: cam.target, up: cam.up, fov: cam.fov, time: G.time, simTime: SIM.t, dt,
     flatMenuLight: usesMenuGrid(G.screen),

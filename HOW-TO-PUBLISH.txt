@@ -33,6 +33,9 @@ LEADERBOARD (Firebase)
 These rules do not expire, unlike test mode.
 Paste new rules only after the matching game update is live on Vercel: the rules expect the
 newest game, and older copies of the game cannot save times under them.
+Player tracks (Community → Player tracks) are saved in the 'tracks' collection. Players cannot change or
+delete a published track. To remove a bad one: Firebase console → Firestore Database → tracks → open the
+track → Delete document.
 What the rules do: refuse impossibly fast times (faster than 60% of a track's best medal), cap
 data sizes, and stop anyone deleting or wiping times. They cannot stop someone overwriting
 another player's entry, because players have no login yet.

@@ -76,3 +76,10 @@ body.canfs:not(.fs) #menu .fsbtn { display: block; }
   #menu > .logo { max-width: calc(100% - 12px); }
   #menuProgress { max-width: 32ch; }
 }
+
+/* Endless Rush: the second big button on the main menu */
+.mbtn.endless { position: relative; background: var(--yellow); color: var(--ink); box-shadow: 7px 7px 0 var(--ink); }
+.mbtn.endless:hover { background: #ffe066; }
+#menu .mbtn.endless[data-act] .un { width: auto; color: var(--ink); background: none; text-shadow: none; }
+.new-tag { display: inline-block; margin-left: .6em; padding: 1px 6px 0; background: var(--orange); color: #fff; font: 400 .55em/1.4 var(--head);
+  letter-spacing: .08em; transform: skewX(-12deg); vertical-align: middle; box-shadow: 2px 2px 0 var(--ink); }

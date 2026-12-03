@@ -124,6 +124,18 @@ const SHOWCASE = {
   id: 'neon-eight', name: 'Neon Figure Eight', world: 'city', medals: [26.9, 27.1, 29.55, 33.05],
   code: 'S F F F B F F C F F F F RB F C F RB U U U F RB F C F F F F D F B F F LB F LB F C F B J G G F F RB D D F E F F',
 };
+// Staff tracks: picked by the Track Rush team, shown first in Community. Add new picks here.
+const STAFF_TRACKS = [
+  SHOWCASE,
+  { id: 'st-canyon', name: 'Canyon Switchback', world: 'desert', medals: [26.35, 27.2, 29.65, 33.2],
+    code: 'S F B F F F F LL F RB F C R F F U G v F C R F LL F F M F C LL F F F F LB F C L F F E F F' },
+  { id: 'st-frost', name: 'Frostbite Flyer', world: 'snow', medals: [25.55, 26.25, 28.6, 32.05],
+    code: 'S F B F R F M F F B J G G F F C F RR F L F RB F C RB F U F D F B F O F C R F M F F E F F' },
+  { id: 'st-meadow', name: 'Meadow Loops', world: 'valley', medals: [25.25, 25.75, 28.05, 31.4],
+    code: 'S F B F LB F B F O F F C LL F LL F RB F F C RR F LL F B F O F C LL F LL F F F E F F' },
+  { id: 'st-downtown', name: 'Downtown Dash', world: 'city', medals: [23.65, 24.15, 26.3, 29.45],
+    code: 'S F B F F F F F B F LB F C R F RR F B F O F C F F F B F RB F C F F B J G G F F C WR F F E F F' },
+];
 const MEDAL_NAMES = ['AUTHOR', 'GOLD', 'SILVER', 'BRONZE'];
 const MEDAL_COLS = ['#1fcf7c', '#ffc62e', '#c9d2dc', '#d4864a'];
 
@@ -131,6 +143,7 @@ const MEDAL_COLS = ['#1fcf7c', '#ffc62e', '#c9d2dc', '#d4864a'];
 // Mesh builders
 // ---------------------------------------------------------------------
 const SURFACE_IDS = { asphalt: 1, ice: 2, glass: 3, trim: 4 };
+const TILE_STILL = m4T(0, 0, 0);
 function surfaceColor(rgb, surface) { return Object.assign(rgb.slice(), { surface }); }
 class MeshBuilder {
   constructor() { this.d = []; this.surfaceSpans = []; }
@@ -225,7 +238,9 @@ const COL = {
 // Sign texture atlas
 // ---------------------------------------------------------------------
 const ATLAS = {
-  start: [0, 0, 1024, 96], cp: [0, 96, 1024, 96], finish: [0, 192, 1024, 96],
+  // Four gate banners share the top 288 px. Each is painted at 1024x96 and squeezed into 72 px rows;
+  // the 10:1 gate sign stretches it back to its painted shape.
+  start: [0, 0, 1024, 72], cp: [0, 72, 1024, 72], finish: [0, 144, 1024, 72], stage: [0, 216, 1024, 72],
   slot: k => [(k % 2) * 512, 288 + Math.floor(k / 2) * 128, 512, 128],
   small: k => [k * 256, 928, 256, 96],
 };
@@ -233,7 +248,7 @@ const uvOf = r => [r[0] / 1024, r[1] / 1024, (r[0] + r[2]) / 1024, (r[1] + r[3])
 const CHEVRON = 6;
 
 function drawAtlas(cv) {
-  const x = cv.getContext('2d');
+  let x = cv.getContext('2d');
   x.clearRect(0, 0, 1024, 1024);
   const font = s => s + 'px "Open Sans ExtraBold", "Arial Black", Impact, sans-serif';
   const text = (t, cx, cy, size, fill, opt = {}) => {
@@ -261,15 +276,31 @@ function drawAtlas(cv) {
     }
   };
   // gate banners
-  x.fillStyle = '#16a148'; x.fillRect(0, 0, 1024, 96); stripes(0, 0, 1024, 96, 'rgba(255,255,255,.10)');
-  checker(0, 0, 96, 96, 24); checker(928, 0, 96, 96, 24);
-  text('START', 512, 52, 72, '#fff', { shadow: 'rgba(0,0,0,.3)' });
-  x.fillStyle = '#1f6fe8'; x.fillRect(0, 96, 1024, 96);
-  chevrons(30, 96, 200, 96, 3, 'rgba(255,255,255,.85)'); chevrons(794, 96, 200, 96, 3, 'rgba(255,255,255,.85)');
-  text('CHECKPOINT', 512, 148, 60, '#fff', { shadow: 'rgba(0,0,0,.3)' });
-  checker(0, 192, 1024, 96, 32);
-  x.fillStyle = '#141414'; x.fillRect(318, 200, 388, 80);
-  text('FINISH', 512, 243, 62, '#fff');
+  const banner = (row, draw) => {
+    const off = document.createElement('canvas'); off.width = 1024; off.height = 96;
+    const keep = x; x = off.getContext('2d'); draw(); x = keep;
+    x.drawImage(off, 0, row * 72, 1024, 72);
+  };
+  banner(0, () => {
+    x.fillStyle = '#16a148'; x.fillRect(0, 0, 1024, 96); stripes(0, 0, 1024, 96, 'rgba(255,255,255,.10)');
+    checker(0, 0, 96, 96, 24); checker(928, 0, 96, 96, 24);
+    text('START', 512, 52, 72, '#fff', { shadow: 'rgba(0,0,0,.3)' });
+  });
+  banner(1, () => {
+    x.fillStyle = '#1f6fe8'; x.fillRect(0, 0, 1024, 96);
+    chevrons(30, 0, 200, 96, 3, 'rgba(255,255,255,.85)'); chevrons(794, 0, 200, 96, 3, 'rgba(255,255,255,.85)');
+    text('CHECKPOINT', 512, 52, 60, '#fff', { shadow: 'rgba(0,0,0,.3)' });
+  });
+  banner(2, () => {
+    checker(0, 0, 1024, 96, 32);
+    x.fillStyle = '#141414'; x.fillRect(318, 8, 388, 80);
+    text('FINISH', 512, 51, 62, '#fff');
+  });
+  banner(3, () => {   // Endless Rush: the gate between two stages
+    x.fillStyle = '#ff5a1f'; x.fillRect(0, 0, 1024, 96); stripes(0, 0, 1024, 96, 'rgba(255,230,120,.16)');
+    chevrons(30, 0, 200, 96, 3, '#ffd23f'); chevrons(794, 0, 200, 96, 3, '#ffd23f');
+    text('NEXT STAGE', 512, 52, 62, '#fff', { shadow: 'rgba(0,0,0,.3)' });
+  });
   // adverts for made-up sponsors
   const ad = (k, draw) => { const [sx, sy] = ATLAS.slot(k); x.save(); x.beginPath(); x.rect(sx, sy, 512, 128); x.clip(); x.translate(sx, sy); draw(); x.restore(); };
   ad(0, () => { x.fillStyle = '#ffd23f'; x.fillRect(0, 0, 512, 128); x.fillStyle = '#141414'; x.fillRect(0, 104, 512, 24);
@@ -386,7 +417,7 @@ function gate(mb, tb, t, kind) {
   tb.sign(add([t.c[0], y + 6.6, t.c[2]], mul(f, 0.24)), f, hw * 2, 1.6, uv);
   const n = 10;
   for (let row = 0; row < 2; row++) for (let k = 0; k < n; k++) {
-    const col = kind === 'finish' ? ((row + k) % 2 ? COL.black : COL.white) : (kind === 'cp' ? COL.cp : COL.white);
+    const col = kind === 'finish' || kind === 'stage' ? ((row + k) % 2 ? COL.black : COL.white) : (kind === 'cp' ? COL.cp : COL.white);
     const s0 = -W / 2 + W * k / n, s1 = -W / 2 + W * (k + 1) / n, a0 = -1 + row, a1 = a0 + 1;
     const p = (s, a) => { const v = add(add(t.c, mul(r, s)), mul(f, a)); return [v[0], y + 0.03, v[2]]; };
     mb.quad(p(s0, a0), p(s1, a0), p(s1, a1), p(s0, a1), col);
@@ -495,14 +526,14 @@ function landingPaint(mesh, tile, reflectors) {
       front(6.05,0.86),front(3.2,0.86),COL.rampLine);
   }
 }
-function markLandingDecks(trk, mesh, reflectors) {
+function markLandingDecks(trk, mesh, reflectors, meshFor = () => mesh) {
   let gap = false, tileIndex = 0;
   for (let i = 0; i < trk.toks.length; i++) {
     if (trk.toks[i] === 'G') gap = true;
     const tile = trk.tiles[tileIndex];
     if (!tile || tile.idx !== i) continue;  // gaps, scenery and elevation commands have no slab
     if (gap && tile.kind === 'straight' && ['road', 'ramp', 'ice', 'cp', 'finish'].includes(tile.type)) {
-      landingPaint(mesh, tile, reflectors);
+      landingPaint(meshFor(tile), tile, reflectors);
     }
     gap = false;
     tileIndex++;
@@ -511,12 +542,18 @@ function markLandingDecks(trk, mesh, reflectors) {
 
 // a fixed random value for each grid cell (does not use the world's random stream, so layouts stay the same)
 function cellNoise(a, b) { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); }
-function trackPieces(trk, th, rnd, mb, tb, gh, anims) {
+// With tileMeshes (Endless Rush), each piece gets its own mesh so it can fall away on its own.
+function trackPieces(trk, th, rnd, allPieces, tb, gh, anims, tileMeshes) {
   const hw = W / 2, occAt = (i, j) => trk.occ.has(i + ',' + j);
   const signedFeatures = new Set(['U','D','G','J','I','O','M','C','E']);
   const sunny = trk.code === TRACKS[0].code;
   let lastCandidate = -9, lastShown = -20;
   trk.tiles.forEach((t, idx) => {
+    const own = tileMeshes ? new MeshBuilder() : null;
+    piece(own || allPieces, t, idx);
+    if (own) tileMeshes.set(t, own);
+  });
+  function piece(mb, t, idx) {
     const next = trk.toks[t.idx + 1], prevTok = trk.toks[t.idx - 1];
     if (t.kind === 'straight' && t.type === 'pipe') {
       halfPipe(mb, t, th);
@@ -565,7 +602,7 @@ function trackPieces(trk, th, rnd, mb, tb, gh, anims) {
         }
       }
       if (t.type === 'cp') gate(mb, tb, t, 'cp');
-      if (t.type === 'finish') gate(mb, tb, t, 'finish');
+      if (t.type === 'finish') gate(mb, tb, t, tileMeshes ? 'stage' : 'finish');
       if (t.type === 'boost') boostPad(mb, t);
       if (t.type === 'jump') jumpPad(mb, t);
       if (t.type === 'ice') icePaint(mb,t,rnd);
@@ -640,7 +677,7 @@ function trackPieces(trk, th, rnd, mb, tb, gh, anims) {
         mb.box([q[0] - 0.5, gh(q[0], q[2]) - 1, q[2] - 0.5], [q[0] + 0.5, p[1] + 1.5, q[2] + 0.5], th.pillar);
       }
     }
-  });
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -716,8 +753,9 @@ function buildWorld(trk, themeKey, opts = {}) {
     const tone = 0.18 + patch * 0.58 + (rnd() + rnd() - 1) * 0.005;
     ground.quad(v(0, 0), v(1, 0), v(1, 1), v(0, 1), lerp3(g1, g2, tone));
   }
-  trackPieces(trk, th, rnd, props, signs, gh, anims);
-  markLandingDecks(trk, props, themeKey === 'city' ? emissive : null);
+  const tileMeshes = opts.endless ? new Map() : null, onTile = t => (tileMeshes && tileMeshes.get(t)) || props;
+  trackPieces(trk, th, rnd, props, signs, gh, anims, tileMeshes);
+  markLandingDecks(trk, props, themeKey === 'city' && !tileMeshes ? emissive : null, onTile);
 
   // ---- scenery the player placed in the editor
   const lamps = [];
@@ -974,7 +1012,7 @@ function buildWorld(trk, themeKey, opts = {}) {
     for (const t of trk.tiles) {
       if (t.belowTrack || t.kind !== 'straight' || !['road', 'boost', 'ice'].includes(t.type)) continue;
       const side = n++ % 2 ? 1 : -1, base = add(t.c, mul(t.r, side * (W / 2 + 0.55))), head = add(t.c, mul(t.r, side * (W / 2 - 2.2)));
-      const y = t.y0, pole = [0.24, 0.25, 0.28];
+      const y = t.y0, pole = [0.24, 0.25, 0.28], props = onTile(t);
       props.box([base[0] - 0.14, y, base[2] - 0.14], [base[0] + 0.14, y + 7.4, base[2] + 0.14], pole);
       const a = [Math.min(base[0], head[0]) - 0.09, y + 7.25, Math.min(base[2], head[2]) - 0.09], b = [Math.max(base[0], head[0]) + 0.09, y + 7.45, Math.max(base[2], head[2]) + 0.09];
       props.box(a, b, pole);
@@ -982,6 +1020,8 @@ function buildWorld(trk, themeKey, opts = {}) {
       lamps.push([head[0], y + 6.95, head[2]]);
     }
   }
+  // Endless Rush: every piece is drawn on its own, moved by the matrix the game sets when it falls.
+  if (tileMeshes) for (const [t, mesh] of tileMeshes) anims.push({ mesh, fn: () => t.fallM || TILE_STILL });
   const theme = themeWith(th, cond);
   if (opts.homeGrid) Object.assign(theme, { grade: [0.2, 1.1, 1], glow: [1, 0.95, 0.82], glowAmt: 1 });
   return { props, ground, signs, water, emissive, anims, smoke, center: [cx, 0, cz], gh, theme, themeKey, lake, lakeR, standSide, lamps, cond, homeGrid: !!opts.homeGrid };
@@ -1369,8 +1409,8 @@ function buildWorld(trk, themeKey, opts = {}) {
 // ---------------------------------------------------------------------
 // Cars: shared paint and wheel finishes
 // ---------------------------------------------------------------------
-const CAR_STYLES = ['COMET', 'BRICK', 'DART', 'BOLT', 'MANTIS', 'KESTREL', 'TYPHOON']
-  .concat(RushCollection.ofKind('car').map(item => item.name.toUpperCase()), 'SOVEREIGN');
+// Body indices are stored in saves and replays: append new bodies before SOVEREIGN only with care.
+const CAR_STYLES = ['COMET', 'BRICK', 'DART', 'BOLT', 'MANTIS', 'KESTREL', 'TYPHOON', 'SIDEWINDER', 'PULSAR', 'NIGHTJAR', 'SOVEREIGN'];
 // Paint IDs are stored in saved cars and shared replays. Append new finishes here.
 const PAINTS = [
   ['Ember', '#f25c1e'], ['Red', '#d92b2b'], ['Yellow', '#f5c518'], ['Green', '#7ac943'],
@@ -1388,7 +1428,8 @@ function paintSwatch(index) {
   const { front, rear } = PAINTS[index];
   return rear ? 'linear-gradient(120deg, ' + front + ', ' + rear + ')' : front;
 }
-const ACCENTS = ['#f7f7f7', '#1b1c20', '#ffd23f', '#e3262f', '#2a6fdb', '#ff7a1a', '#d9a520', '#39ff14', '#ff3fa4'];
+const ACCENTS = ['#f7f7f7', '#1b1c20', '#ffd23f', '#e3262f', '#2a6fdb', '#ff7a1a', '#d9a520', '#39ff14', '#ff3fa4']
+  .concat(RushCollection.ofKind('accent').map(item => item.color));
 const WHEELS = [{ name: 'SILVER', rim: [0.75, 0.76, 0.8], hub: [0.35, 0.36, 0.4] }, { name: 'BLACK', rim: [0.15, 0.15, 0.17], hub: [0.3, 0.3, 0.33] },
                 { name: 'WHITE', rim: [0.94, 0.94, 0.96], hub: [0.5, 0.5, 0.53] }, { name: 'RED', rim: [0.86, 0.12, 0.12], hub: [0.32, 0.05, 0.05] },
                 { name: 'GOLD', rim: [0.96, 0.76, 0.26], hub: [0.55, 0.4, 0.12] }, { name: 'NEON', rim: [0.2, 1.0, 0.85], hub: [0.08, 0.4, 0.34] },

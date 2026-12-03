@@ -11,7 +11,8 @@ globalThis.StudioUI = (() => {
   const allowed = () => navigator.onLine !== false && builderRole(identity?.role) && Date.now() - checkedAt < 60000;
   const isOwner = () => ownerTuned && allowed() && identity.role === 'admin';
   const canManage = track => allowed() && (identity.role === 'admin' || identity.id === track.uid);
-  const privateView = () => G.screen === 'editor' || (G.mode === 'test' && ['race','replay'].includes(G.screen)) || (G.screen === 'studio' && adminView);
+  // The Track Editor is free for everyone now; only the owner's admin view is private.
+  const privateView = () => G.screen === 'studio' && adminView;
   async function request(path, method = 'GET', body) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 9500);
@@ -35,7 +36,6 @@ globalThis.StudioUI = (() => {
   function setIdentity(me) {
     const hadOwner = ownerTuned, wasFreshOwner = isOwner();
     identityRevision++;
-    if (identity?.id !== me?.id || (builderRole(identity?.role) && !builderRole(me?.role))) releaseDraft();
     identity = me; checkedAt = Date.now();
     ownerTuned = setOwnerCarTuning(me?.role === 'admin' ? me.ownerCarTuning : null);
     if (hadOwner !== ownerTuned || wasFreshOwner !== isOwner()) ownerCarAccessChanged();
@@ -96,7 +96,7 @@ globalThis.StudioUI = (() => {
   }
   function accessPanel(isAdmin) {
     $('studioTitle').textContent = isAdmin ? 'BUILDER ACCESS' : 'TRACK STUDIO';
-    $('studioIntro').textContent = isAdmin ? 'Invite builders and manage who can publish tracks.' : 'Build, test and publish courses with a private builder invite.';
+    $('studioIntro').textContent = isAdmin ? 'Invite builders and manage who can publish tracks.' : 'Owner sign-in. Everyone can build tracks in the Track Editor without signing in.';
     $('studioAccessForm').hidden = isAdmin || !identity;
     $('studioAdmin').hidden = !isAdmin;
     $('studioRetry').hidden = !!identity;

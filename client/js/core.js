@@ -90,7 +90,10 @@ const moverOffset = (t, time) => MOVER_A * Math.sin(time * MOVER_W + t.phase);
 // Drift yaw is the extra steering authority with the rear tires sliding.
 // Catch is the fraction of normal tire grip restored by full countersteer.
 // 5: SPRINTER and LONGTAIL retuned (December 2026). Version 4 keeps their earlier numbers for older runs.
-const HANDLING_VERSION = 5, RANKED_HANDLING_VERSION = 3;
+// 6: every car rebuilt with one clear speciality and three new qualities: boost-pad power (BOOST), steering
+//    in the air (AIR) and brakes (BRAKE). The table below (CLASSES) stays for versions 3-5: older runs,
+//    the Ranked server and the daily-track calendar still use it.
+const HANDLING_VERSION = 6, RANKED_HANDLING_VERSION = 3;
 const OWNER_CAR_STYLE = 10;
 const CLASSES = [
   { name: 'BALANCED', ENGINE: 30, MAXV: 72, GRIP: 10, DRIFTGRIP: 1.8, DRIFTYAW: 1.48, CATCH: 0.76, ICEGRIP: 1.6, YAW: 3.3, stats: [3, 3, 3] },
@@ -116,25 +119,49 @@ function setOwnerCarTuning(config) {
   for (const key of ownerTuningFields) CLASSES[OWNER_CAR_STYLE][key] = values[key];
   return verified;
 }
+// Handling version 6: each car is best at one thing. Body indices are the same as CAR_STYLES.
+const CARS_V6 = [
+  { name: 'ALL-ROUNDER', special: 'No weak spot', ENGINE: 31, MAXV: 73.5, GRIP: 10.4, DRIFTGRIP: 1.8, DRIFTYAW: 1.48, CATCH: 0.78, ICEGRIP: 1.7, YAW: 3.35, BOOST: 48, AIR: 1.5, BRAKE: 46 },
+  { name: 'CORNER KING', special: 'Tight corners', ENGINE: 31.5, MAXV: 70.5, GRIP: 16.5, DRIFTGRIP: 2.75, DRIFTYAW: 1.32, CATCH: 0.84, ICEGRIP: 2.6, YAW: 3.85, BOOST: 44, AIR: 1.3, BRAKE: 52 },
+  { name: 'TOP SPEED', special: 'Long straights', ENGINE: 31.5, MAXV: 79.5, GRIP: 8.6, DRIFTGRIP: 2.4, DRIFTYAW: 1.42, CATCH: 0.62, ICEGRIP: 1.3, YAW: 3.05, BOOST: 44, AIR: 1.4, BRAKE: 46 },
+  { name: 'DRIFTER', special: 'Drifting', ENGINE: 32, MAXV: 72.5, GRIP: 9.4, DRIFTGRIP: 1.55, DRIFTYAW: 1.62, CATCH: 0.95, ICEGRIP: 1.7, YAW: 3.45, BOOST: 48, AIR: 1.6, BRAKE: 46 },
+  { name: 'ICE RALLY', special: 'Ice and snow', ENGINE: 33, MAXV: 71, GRIP: 11.5, DRIFTGRIP: 2.3, DRIFTYAW: 1.40, CATCH: 0.86, ICEGRIP: 6, YAW: 3.43, BOOST: 46, AIR: 1.5, BRAKE: 48 },
+  { name: 'NIMBLE', special: 'Quick turn-in', ENGINE: 29.5, MAXV: 75, GRIP: 11.3, DRIFTGRIP: 2.1, DRIFTYAW: 1.46, CATCH: 0.79, ICEGRIP: 1.85, YAW: 4.2, BOOST: 46, AIR: 1.8, BRAKE: 47 },
+  { name: 'BOOSTER', special: 'Boost pads', ENGINE: 31.5, MAXV: 73, GRIP: 9.2, DRIFTGRIP: 2.05, DRIFTYAW: 1.36, CATCH: 0.62, ICEGRIP: 1.3, YAW: 3.1, BOOST: 58, AIR: 1.4, BRAKE: 45 },
+  { name: 'FLYER', special: 'Jumps and air', ENGINE: 33, MAXV: 73, GRIP: 9.2, DRIFTGRIP: 1.3, DRIFTYAW: 1.66, CATCH: 0.83, ICEGRIP: 1.9, YAW: 3.45, BOOST: 48, AIR: 2.3, BRAKE: 45 },
+  { name: 'LAUNCHER', special: 'Acceleration', ENGINE: 35.5, MAXV: 66, GRIP: 13, DRIFTGRIP: 3.0, DRIFTYAW: 1.25, CATCH: 0.87, ICEGRIP: 2.6, YAW: 3.8, BOOST: 46, AIR: 1.5, BRAKE: 50 },
+  { name: 'CRUISER', special: 'Late braking', ENGINE: 29.5, MAXV: 82.5, GRIP: 9.6, DRIFTGRIP: 2.0, DRIFTYAW: 1.28, CATCH: 0.65, ICEGRIP: 1.2, YAW: 3.08, BOOST: 46, AIR: 1.3, BRAKE: 60 },
+];
+CARS_V6[OWNER_CAR_STYLE] = CLASSES[OWNER_CAR_STYLE];
+function classFor(style, version = HANDLING_VERSION) {
+  if (version >= 6) return CARS_V6[Number.isInteger(style) && CARS_V6[style] ? style : 0];
+  return (version === 4 && V4_CLASSES[style]) || CLASSES[carClassIndex(style, version)];
+}
 // v3 released Mantis, Kestrel and Typhoon with Brick, Comet and Dart handling.
 const V3_CLASSES = [0, 1, 2, 3, 1, 0, 2];
 function carClassIndex(style, version = HANDLING_VERSION) {
   if (!Number.isInteger(style) || !CLASSES[style]) return 0;
   return version === 3 ? (V3_CLASSES[style] ?? style) : style;
 }
+// A recorded run is raced with the handling it was driven with.
 function rivalHandlingVersion(style, run) {
+  if (!run) return HANDLING_VERSION;
   // Untagged saves use the old body mapping. A pack car has no v3 equivalent.
-  if (run && (run.handlingVersion ?? 3) === 3 && style < V3_CLASSES.length) return 3;
-  return run && run.handlingVersion === 4 ? 4 : HANDLING_VERSION;
+  const version = run.handlingVersion ?? 3;
+  if (version === 3) return style < V3_CLASSES.length ? 3 : 5;
+  return Number.isInteger(version) && version >= 3 && version <= HANDLING_VERSION ? version : HANDLING_VERSION;
 }
-// Versions 4 and 5 differ only for SPRINTER (6) and LONGTAIL (9).
-function sameHandling(a, b, style) { return a === b || (a >= 4 && b >= 4 && !V4_CLASSES[style]); }
+// Versions 4 and 5 differ only for SPRINTER (6) and LONGTAIL (9). Version 6 differs for every car.
+function sameHandling(a, b, style) { return a === b || (a >= 4 && b >= 4 && a <= 5 && b <= 5 && !V4_CLASSES[style]); }
 function recordedClass(run) {
   const style = run?.car?.[0];
-  return CLASSES[carClassIndex(style, rivalHandlingVersion(style, run))];
+  return classFor(style, rivalHandlingVersion(style, run));
 }
 // Only public bodies travel in shared ghosts, Studio proofs and Ranked lineups.
-const CAR_LOOK_SIZES = [OWNER_CAR_STYLE, 42, 9, 11, 6];
+// Room to grow: [body, paint, stripes, wheels, sticker]. The Ranked server still checks the older,
+// smaller limits (RANKED_LOOK_SIZES), so the Ranked lobby sends parts beyond them as the default.
+const CAR_LOOK_SIZES = [OWNER_CAR_STYLE, 96, 32, 32, 12];
+const RANKED_LOOK_SIZES = [OWNER_CAR_STYLE, 42, 9, 11, 6];
 function validCarLook(look) {
   return Array.isArray(look) && look.length >= 3 && look.length <= CAR_LOOK_SIZES.length &&
     CAR_LOOK_SIZES.every((size, i) => i >= look.length || (Number.isInteger(look[i]) && look[i] >= 0 && look[i] < size));
@@ -354,7 +381,7 @@ function newCar(style = 0, version = HANDLING_VERSION) {
   return { pos: [0, 0, 0], prevPos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, steer: 0, grounded: true, n: UP,
            visN: UP, visF: [0, 0, 1], prevN: UP, prevF: [0, 0, 1], speed: 0, vr: 0, latAcc: 0, longAcc: 0,
            spin: 0, impact: 0, onBoost: false, braking: false, onIce: false, loop: null, roll: 0, pitch: 0,
-           cls: (version === 4 && V4_CLASSES[style]) || CLASSES[carClassIndex(style, version)], air: 0, landingSettle: 0, lastType: null, drift: 0, yawVel: 0, susp: 0, suspV: 0,
+           cls: classFor(style, version), air: 0, landingSettle: 0, lastType: null, drift: 0, yawVel: 0, susp: 0, suspV: 0,
            ev: { loops: 0, jumps: 0, boosts: 0, pads: 0 } };   // counters the game reads for stats
 }
 function placeCar(car, t, back) {
@@ -451,7 +478,7 @@ function physics(car, trk, c) {
     const gp = sub([0, -P.G, 0], mul(n, -P.G * n[1]));            // gravity along a slope
     const bankHold = g.t.bank ? clamp(1 - Math.abs(vf) / 30, 0.12, 1) : 1;   // fast cars stick to banked turns
     vf += dot(gp, fwd) * DT; vr += dot(gp, right) * DT * bankHold;
-    if (type === 'boost') { vf += P.BOOST * DT; car.onBoost = true; if (car.lastType !== 'boost') car.ev.boosts++; }
+    if (type === 'boost') { vf += (cls.BOOST ?? P.BOOST) * DT; car.onBoost = true; if (car.lastType !== 'boost') car.ev.boosts++; }
     if (type === 'ice') car.onIce = true;
     const wetGrip = car.gripMul || 1;
     const roadGrip = (car.onIce ? cls.ICEGRIP : cls.GRIP) * wetGrip;
@@ -512,7 +539,7 @@ function physics(car, trk, c) {
     // the control or countersteering arrests rotation faster than building it.
     if (car.dailyCalibration) car.yawVel = -car.steer * 0.9;
     else {
-      const airYaw = -car.steer * 1.5;
+      const airYaw = -car.steer * (cls.AIR ?? 1.5);
       const airResponse = Math.abs(c.steer) < 0.06 || airYaw * car.yawVel < 0 ? 13 : 7;
       car.yawVel += (airYaw - car.yawVel) * (1 - Math.exp(-airResponse * DT));
     }
@@ -612,7 +639,7 @@ function autopilot(car, trk, state, opts = {}) {
 
 // drive a whole track with the autopilot (no drawing). Used to check tracks and to set medal times.
 function raceSim(trk, opts = {}) {
-  const car = newCar(opts.cls || 0), keepT = SIM.t;
+  const car = newCar(opts.cls || 0, opts.version ?? HANDLING_VERSION), keepT = SIM.t;
   if (opts.dailyCalibration) car.dailyCalibration = true;
   placeCar(car, trk.start, S * 0.3);
   const st = { idx: 0 }, cps = new Set();
@@ -675,7 +702,8 @@ function generateDaily(seedStr, themeKey) {
     if (trk.errors.length || trk.cpCount < 2) continue;
     // Today's course and medal times must reproduce the original calendar
     // on a fresh install as well as one where this date was already cached.
-    const calibration = { maxRespawns: 0, dailyCalibration: true };
+    // The calendar was made with the version 5 car: keep it, so every date keeps its track and medals.
+    const calibration = { maxRespawns: 0, dailyCalibration: true, version: 5 };
     const normal = raceSim(trk, calibration);
     if (!normal.ok) continue;
     const fast = [1.16, 1.24].map(s => raceSim(trk, { ...calibration, speedScale: s })).filter(r => r.ok).map(r => r.time);
@@ -686,5 +714,5 @@ function generateDaily(seedStr, themeKey) {
 
 if (typeof module !== 'undefined') {
   module.exports = { buildTrack, physics, newCar, placeCar, groundAt, autopilot, gatesAt, raceSim, generateDaily, medalsFrom,
-                     CLASSES, carClassIndex, validCarLook, setOwnerCarTuning, SIM, DT, S, W, LV, fmt, len, TAU, loopPoint, checkpointRunup, HANDLING_VERSION, RANKED_HANDLING_VERSION };
+                     CLASSES, CARS_V6, classFor, carClassIndex, validCarLook, setOwnerCarTuning, SIM, DT, S, W, LV, fmt, len, TAU, loopPoint, checkpointRunup, HANDLING_VERSION, RANKED_HANDLING_VERSION };
 }

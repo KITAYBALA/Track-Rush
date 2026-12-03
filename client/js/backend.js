@@ -137,6 +137,11 @@ function makeBackend(fs) {
         },
       };
     },
+    // Newest documents first (player tracks).
+    async recent(name, count) {
+      const snap = await fs.collection(name).orderBy('at', 'desc').limit(count).get();
+      return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    },
     doc(path) {
       const ref = fs.doc(path);
       return {

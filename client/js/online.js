@@ -406,6 +406,83 @@ const online = (() => {
     }
     return { ...handlingTag(data), ...runConditions(data), steps, every, frames, car: data.car.slice() };
   }
+  // Knockout: up to `want` recorded leaderboard runs on this track, closest to `around` steps (your best) first.
+  async function knockoutRivals(def, want, around) {
+    connect();
+    const t0 = Date.now();
+    while (['loading', 'idle'].includes(feedState('scores')) && Date.now() - t0 < 2500) await new Promise(r => setTimeout(r, 150));
+    if (!O.db || feedState('scores') !== 'live') return [];
+    const key = trackRecordKey(def);
+    let rows = boardRows(key).filter(r => r.id !== O.uid && r.hasReplay !== false && boardPlayerId(r.id));
+    if (around) rows.sort((a, b) => Math.abs(a.s - around * 1.04) - Math.abs(b.s - around * 1.04));
+    else if (rows.length > want) rows = Array.from({ length: want }, (_, i) => rows[Math.floor(i * (rows.length - 1) / Math.max(1, want - 1))]);
+    const picked = await Promise.all(rows.slice(0, want).map(async r => {
+      try {
+        const snap = await withNetworkTimeout(O.db.doc('ghosts/' + r.id + '/g/' + key).get());
+        const exists = typeof snap?.exists === 'function' ? snap.exists() : snap?.exists, data = exists && snap.data();
+        if (!data || !matchesTime(r, data)) return null;
+        const run = readBoardRun(data, false);
+        return run ? { name: nameOf(r.id), run, real: true } : null;
+      } catch (e) { return null; }
+    }));
+    return picked.filter(Boolean);
+  }
+  // ---------------------------------------------------------------- Endless Rush distances
+  // Stored with the track times under 'e' + date, in whole metres. Further is better.
+  const endlessKey = date => 'e' + String(date).replace(/-/g, '');
+  function submitEndless(date, meters, look) {
+    if (!Number.isSafeInteger(meters) || meters < 120 || meters > 216000 || look?.[0] === OWNER_CAR_STYLE) return;
+    const key = endlessKey(date);
+    if (!O.ready) connect();
+    const attempt = () => {
+      if (!O.ready || !O.synced || O.canWrite === false) return;
+      write(() => updatePlayer(mine => {
+        if (mine.t?.[key]?.s >= meters) return;
+        const rec = { s: meters, car: (look || [0, 0, 0]).slice(0, 5), at: Date.now(), hasReplay: false };
+        return { doc: Object.assign({}, mine, { t: Object.assign({}, mine.t, { [key]: rec }), lastTrack: key }), key };
+      })).catch(() => {});
+    };
+    if (O.ready && O.synced) attempt(); else setTimeout(attempt, 4000);
+  }
+  function endlessRows(key) {
+    const rows = [];
+    for (const [id, doc] of O.scores) {
+      const rec = doc.t?.[key];
+      if (Number.isSafeInteger(rec?.s) && rec.s >= 120 && rec.s <= 216000) rows.push({ ...rec, id });
+    }
+    return rows.sort((a, b) => b.s - a.s);
+  }
+  function openEndlessBoard(date, trigger = document.activeElement) {
+    const key = endlessKey(date), el = $('board');
+    const board = O.board = { endless: true, trigger, status: '', pending: null, missing: new Map(), render, page: 0 };
+    function render() {
+      const rows = endlessRows(key), own = rows.findIndex(r => r.id === O.uid);
+      board.ownRank = own;
+      const mine = store.get('endless.best.' + date, 0);
+      const row = (r, rank) => {
+        const me = r.id === O.uid, tagName = tagNames.get(me && walletReady ? equippedTag() : O.scores.get(r.id)?.nametag);
+        const ink = RushCollection.colorFor(me && walletReady ? equippedColor() : O.scores.get(r.id)?.nametagColor);
+        return '<div class="brow' + (me ? ' me' : '') + '"><span class="bk">' + (rank || '–') + '</span><span class="bn"' +
+          (ink ? ' style="--driver-ink:' + ink + '"' : '') + '>' + esc(nameOf(r.id)) +
+          (tagName ? '<small class="board-nametag">' + esc(tagName) + '</small>' : '') + '</span><span class="bc">' +
+          esc(validCarLook(r.car) ? CAR_STYLES[r.car[0]] || '' : '') + '</span><span class="bt">' + esc(Endless.distanceText(r.s)) +
+          '</span><span class="board-actions"></span></div>';
+      };
+      const { first, nav } = pageOf(board, rows.length, own);
+      const entries = rows.slice(first, first + BOARD_PAGE).map((r, i) => row(r, first + i + 1));
+      if (own >= 0 && (own < first || own >= first + BOARD_PAGE)) entries.push(row(rows[own], own + 1));
+      if (own < 0 && mine) entries.push('<div class="brow me board-local"><span class="bk">–</span><span class="bn">' + esc(getRacingName() || 'You') +
+        ' · Not posted yet</span><span class="bc"></span><span class="bt">' + esc(Endless.distanceText(mine)) + '</span><span class="board-actions"></span></div>');
+      el.innerHTML = '<section class="leaderboard-dialog" role="dialog" aria-modal="true" aria-labelledby="boardTitle">' +
+        '<h2 class="ptitle" id="boardTitle" tabindex="-1">LEADERBOARD</h2><div class="bpanel leaderboard-panel"><div class="btitle">ENDLESS RUSH · TODAY</div>' +
+        feedNotice('scores') + (entries.length ? '<div class="brows">' + entries.join('') + '</div>' : '') + nav +
+        (!rows.length && feedState('scores') === 'live' ? '<div class="bnote">Nobody has posted a distance today. Be the first!</div>' : '') +
+        '</div><div class="finbtns"><button class="bigbtn" data-act="boardClose"><span class="un">CLOSE</span></button></div></section>';
+    }
+    board.render(); showOverlay('board');
+    $('boardTitle').focus({ preventScroll: true });
+    connect();
+  }
   function raceUnlocked(def) {
     const index = TRACKS.indexOf(def);
     return index < 0 || unlocked(index);
@@ -417,13 +494,14 @@ const online = (() => {
   }
   function openBoard(def, trigger = document.activeElement) {
     const key = trackRecordKey(def), el = $('board');
-    const board = O.board = { def, trigger, status: '', pending: null, missing: new Map(), render };
+    const board = O.board = { def, trigger, status: '', pending: null, missing: new Map(), render, page: 0 };
     function render() {
       const prev = document.activeElement?.closest?.('#board') ? document.activeElement : null;
       const scroll = el.querySelector('.brows')?.scrollTop || 0;
       const rows = boardRows(key), mine = bestFor(def);
       const local = Number.isSafeInteger(mine?.steps) && mine.steps > 0 ? mine : null;
       const own = rows.findIndex(r => r.id === O.uid), same = own >= 0 && matchesTime(rows[own], local);
+      board.ownRank = own;
       function row(r, rank, localRow = false) {
         const me = localRow || r.id === O.uid, id = localRow ? '' : esc(r.id), fromDevice = localRow || (me && same && local?.frames?.length);
         const driver = localRow ? getRacingName() || 'You' : nameOf(r.id);
@@ -439,19 +517,22 @@ const online = (() => {
         const data = ' data-steps="' + r.s + '"' + (localRow ? ' data-local="true"' : '');
         const watch = available ? '<button type="button" class="bgh board-watch" aria-label="Watch replay by ' + esc(driver) + '" data-watch="' + id + '"' + data + '>WATCH</button>' : '';
         const race = !localRow && available && raceUnlocked(def) ? '<button type="button" class="bgh" aria-label="Race ghost of ' + esc(driver) + '" data-ghost="' + id + '"' + data + '>RACE GHOST</button>' : '';
-        const cls = validCarLook(r.car) ? recordedClass(r).name : '';
+        // Times set before the December 2026 car redesign stay on the board, marked as old cars.
+        const oldCars = (r.handlingVersion ?? 3) < 6;
+        const cls = validCarLook(r.car) ? (CAR_STYLES[r.car[0]] || recordedClass(r).name) + (oldCars ? ' · OLD CARS' : '') : '';
         return '<div class="brow' + (me ? ' me' : '') + (localRow ? ' board-local' : '') + '"><span class="bk">' +
           (rank || '–') + '</span><span class="bn"' + inkStyle + '>' + esc(driver) + (localRow ? ' · Local best' : '') + badge + '</span><span class="bc">' +
           esc(cls) + '</span><span class="bt">' + (medal >= 0 ? medalDot(medal, 12) : '') + fmt(sec) +
           '</span><span class="board-actions">' + (watch + race || 'Time only') + '</span></div>';
       }
-      const entries = rows.slice(0, 50).map((r, i) => row(r, i + 1));
-      if (own >= 50) entries.push(row(rows[own], own + 1));
+      const { first, nav } = pageOf(board, rows.length, own);
+      const entries = rows.slice(first, first + BOARD_PAGE).map((r, i) => row(r, first + i + 1));
+      if (own >= 0 && (own < first || own >= first + BOARD_PAGE)) entries.push(row(rows[own], own + 1));
       if (local && !same) entries.push(row({ ...handlingTag(local), s: local.steps, car: local.car }, null, true));
       el.innerHTML = '<section class="leaderboard-dialog" role="dialog" aria-modal="true" aria-labelledby="boardTitle">' +
         '<h2 class="ptitle" id="boardTitle" tabindex="-1">LEADERBOARD</h2><div class="bpanel leaderboard-panel"><div class="btitle">' +
         esc(def.name.toUpperCase()) + ' · ALL-TIME</div>' + feedNotice('scores') +
-        (entries.length ? '<div class="brows">' + entries.join('') + '</div>' : '') +
+        (entries.length ? '<div class="brows">' + entries.join('') + '</div>' : '') + nav +
         (!rows.length && feedState('scores') === 'live' ? '<div class="bnote">No ranked times yet.</div>' : '') +
         (O.canWrite === false ? '<div class="bnote">You have read-only access to this leaderboard.</div>' : '') +
         '<div id="boardWatchStatus" role="status" aria-live="polite">' + esc(board.status) + '</div></div>' +
@@ -464,7 +545,29 @@ const online = (() => {
     $('boardTitle').focus({ preventScroll: true });
     connect();
   }
+  // Ten drivers a page. Your own row stays visible below the page you are looking at.
+  const BOARD_PAGE = 10;
+  function pageOf(board, count, own) {
+    const pages = Math.max(1, Math.ceil(count / BOARD_PAGE));
+    board.page = clamp(board.page || 0, 0, pages - 1);
+    const first = board.page * BOARD_PAGE;
+    if (count <= BOARD_PAGE) return { first, nav: '' };
+    const button = (page, label, disabled, aria) => '<button type="button" class="board-page" data-page="' + page + '"' +
+      (aria ? ' aria-label="' + aria + '"' : '') + (disabled ? ' disabled' : '') + '>' + label + '</button>';
+    return { first, nav: '<div class="board-pages">' + button('prev', '◀', board.page === 0, 'Previous ten') +
+      '<span>' + (first + 1) + '–' + Math.min(count, first + BOARD_PAGE) + ' of ' + count + '</span>' +
+      button('next', '▶', board.page >= pages - 1, 'Next ten') +
+      (own >= 0 ? button('me', 'MY RANK', Math.floor(own / BOARD_PAGE) === board.page) : '') + '</div>' };
+  }
   $('board').addEventListener('click', e => {
+    const turn = e.target.closest('[data-page]');
+    if (turn && O.board && G.overlay === 'board') {
+      const which = turn.dataset.page;
+      O.board.page = which === 'prev' ? O.board.page - 1 : which === 'next' ? O.board.page + 1 : Math.floor((O.board.ownRank ?? 0) / BOARD_PAGE);
+      O.board.render();
+      $('board').querySelector('[data-page="' + which + '"]:not(:disabled)')?.focus({ preventScroll: true });
+      return;
+    }
     const button = e.target.closest('[data-watch]') || e.target.closest('[data-ghost]');
     if (button && O.board && G.overlay === 'board') playBoardRun(O.board, button);
   });
@@ -532,46 +635,95 @@ const online = (() => {
     }
   }
 
-  // ---------------------------------------------------------------- gallery
+  // ---------------------------------------------------------------- Community: Staff tracks and player tracks
+  // Player tracks live in the Firebase 'tracks' collection, so they work on every host (CrazyGames too).
+  // A track cannot be changed or deleted after publishing; publishing again makes a new track.
+  const trackFeed = { state: 'idle', list: [], at: 0 };
+  const PLAYER_WORLDS = ['valley', 'desert', 'snow', 'city'];
+  function validTrack(t) {
+    if (!t || t.v !== 1 || typeof t.id !== 'string' || typeof t.code !== 'string' || t.code.length > 6000 || !PLAYER_WORLDS.includes(t.world) ||
+        typeof t.name !== 'string' || blockedRacingName(t.name) || blockedRacingName(String(t.authorName || ''))) return false;
+    if (!Number.isSafeInteger(t.author?.steps) || t.author.steps < 120 || typeof t.author.replay !== 'string') return false;
+    const trk = buildTrack(t.code);
+    return !trk.errors.length && trk.hasFinish;
+  }
+  function redrawGallery() {
+    if (G.screen === 'tracks' && tabWorld === 'community') renderGallery($('trackCards'));
+    if (G.screen === 'modes') refreshModes();
+  }
+  async function loadTracks(force = false) {
+    if (trackFeed.state === 'loading' || (!force && trackFeed.state === 'live' && Date.now() - trackFeed.at < 60000)) return;
+    trackFeed.state = 'loading'; redrawGallery();
+    try {
+      if (!O.ready) await withNetworkTimeout(Promise.resolve(connect()));
+      if (!O.db || typeof O.db.recent !== 'function') throw Error('Track list unavailable');
+      const docs = await withNetworkTimeout(O.db.recent('tracks', 80));
+      trackFeed.list = docs.filter(validTrack); trackFeed.state = 'live'; trackFeed.at = Date.now();
+    } catch (e) { trackFeed.state = trackFeed.list.length ? 'cached' : 'error'; }
+    redrawGallery();
+  }
   function galleryList() {
-    return (globalThis.StudioUI?.tracks() || []).filter(t => t && typeof t.code === 'string' && THEMES[t.world]).map(t => {
+    return trackFeed.list.map(t => {
       let likes = 0;
       for (const score of O.scores.values()) if (score.likes?.[t.id]) likes++;
-      return {...t,likes};
-    }).sort((a,b) => b.likes - a.likes || b.at - a.at);
+      return {...t, likes};
+    }).sort((a, b) => b.likes - a.likes || b.at - a.at);
   }
+  // Medal times come from the author's verified run.
   function galleryDef(t) {
-    return { id: t.id, custom: true, gallery: true, name: String(t.name || 'Track').slice(0, 32), world: t.world, code: t.code, medals: Array.isArray(t.medals) ? t.medals : null };
+    const a = t.author.steps * DT, r = x => Math.round(x * 20) / 20;
+    return { id: t.id, custom: true, gallery: true, name: String(t.name || 'Track').slice(0, 32), world: t.world, code: t.code,
+      medals: [r(a), r(a * 1.06), r(a * 1.16), r(a * 1.32)] };
+  }
+  function trackCard(def, extra, buttons, key) {
+    const rows = boardRows(trackRecordKey(def)), mine = bestFor(def);
+    return '<div class="tcard gcard" ' + key + '><div class="tnum" style="font-size:16px;line-height:18px">' + esc(THEMES[def.world].name) + '</div>' +
+      '<div class="tname">' + esc(def.name) + '</div>' + extra +
+      '<div class="tmedal" style="margin-top:6px">🏁 RECORD ' + (rows[0] ? fmt(rows[0].s * DT) + ' · ' + esc(nameOf(rows[0].id)) : '—') + '</div>' +
+      '<div class="tmedal">YOUR BEST ' + (mine ? fmt(mine.steps * DT) : '—') + '</div><div class="gbtns">' + buttons + '</div></div>';
   }
   function renderGallery(el) {
-    const list = galleryList();
-    const state = globalThis.StudioUI?.state() || 'idle';
-    const notice = ['error','cached'].includes(state) ? '<div class="bnote" role="status">' +
-      (list.length ? 'Showing the last track list.' : 'Could not load community tracks.') + ' <button class="tlb" data-act="studioRetryTracks">RETRY</button></div>' :
-      state === 'loading' ? '<div class="bnote" role="status">Loading community tracks…</div>' : '';
-    if (!list.length) { el.innerHTML = notice || '<div class="tcard"><div class="tname">NO PUBLISHED TRACKS YET</div><div class="tlock">Have a shared track code? Open “Race a track code” above to drive it.</div></div>'; return; }
-    el.innerHTML = notice + '<div class="gscroll">' + list.map(t => {
-      const def = galleryDef(t), key = trackRecordKey(def), rows = boardRows(key), mine = bestFor(def), liked = !!(myDoc().likes || {})[t.id];
-      return '<div class="tcard gcard" data-g="' + esc(t.uid + '|' + t.id) + '"><div class="tnum" style="font-size:16px;line-height:18px">' + esc(THEMES[t.world].name) + '</div>' +
-        '<div class="tname">' + esc(def.name) + '</div><div class="tmedal">BY ' + esc((t.authorName || 'Builder').toUpperCase()) + ' · ' + t.code.split(' ').length + ' PIECES</div>' +
-        '<div class="tmedal" style="margin-top:6px">🏁 RECORD ' + (rows[0] ? fmt(rows[0].s * DT) + ' · ' + esc(nameOf(rows[0].id)) : '—') + '</div>' +
-        '<div class="tmedal">YOUR BEST ' + (mine ? fmt(mine.steps * DT) : '—') + '</div>' +
-        (hasAuthor(t) ? '<div class="tmedal">AUTHOR ' + fmt(t.author.steps * DT) + '</div>' : '') +
-        '<div class="gbtns"><button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb' + (liked ? ' on' : '') + '" data-gact="like"' + (!O.ready || O.canWrite === false ? ' disabled' : '') + '>❤ ' + t.likes + '</button>' +
-        (hasAuthor(t) ? '<button class="tlb" data-gact="author">RACE AUTHOR</button>' : '') +
-        '<button class="tlb" data-gact="board">LEADERBOARD</button>' + (globalThis.StudioUI?.canManage(t) ? '<button class="tlb" data-gact="edit">EDIT TRACK</button><button class="tlb" data-gact="del">REMOVE</button>' : '') + '</div></div>';
-    }).join('') + '</div>' + (globalThis.StudioUI?.hasMore() ? '<button class="btn2" data-act="studioMoreTracks"><span class="un">MORE TRACKS</span></button>' : '');
+    const staff = STAFF_TRACKS.map((def, i) => trackCard(def, '<div class="tmedal">STAFF PICK · ' + def.code.split(' ').length + ' PIECES</div>',
+      '<button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb" data-gact="board">LEADERBOARD</button><button class="tlb" data-gact="copy">EDIT A COPY</button>',
+      'data-staff="' + i + '"')).join('');
+    const list = galleryList(), state = trackFeed.state;
+    const notice = ['error', 'cached'].includes(state) ? '<div class="bnote" role="status">' +
+      (list.length ? 'Showing the last track list.' : 'Could not load player tracks.') + ' <button class="tlb" data-act="studioRetryTracks">RETRY</button></div>' :
+      state === 'loading' ? '<div class="bnote" role="status">Loading player tracks…</div>' : '';
+    const players = list.map(t => {
+      const def = galleryDef(t), liked = !!(myDoc().likes || {})[t.id];
+      return trackCard(def, '<div class="tmedal">BY ' + esc(safeRacingName(String(t.authorName || ''), 'Builder').toUpperCase()) + ' · ' + t.code.split(' ').length + ' PIECES</div>' +
+        '<div class="tmedal">AUTHOR ' + fmt(t.author.steps * DT) + '</div>',
+        '<button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb' + (liked ? ' on' : '') + '" data-gact="like"' + (!O.ready || O.canWrite === false ? ' disabled' : '') + '>❤ ' + t.likes + '</button>' +
+        '<button class="tlb" data-gact="author">RACE AUTHOR</button><button class="tlb" data-gact="board">LEADERBOARD</button><button class="tlb" data-gact="copy">EDIT A COPY</button>',
+        'data-g="' + esc(t.id) + '"');
+    }).join('');
+    el.innerHTML = '<h3 class="community-head">STAFF TRACKS</h3><div class="gscroll">' + staff + '</div>' +
+      '<h3 class="community-head">PLAYER TRACKS</h3>' + notice +
+      (players ? '<div class="gscroll">' + players + '</div>' : state === 'loading' ? '' :
+        '<div class="tcard"><div class="tname">NO PLAYER TRACKS YET</div><div class="tlock">Build one in the Track Editor, finish a test drive, then press PUBLISH.</div></div>');
   }
   function galleryClick(e) {
     const b = e.target.closest('[data-gact]'), card = e.target.closest('.gcard');
     if (!card) return;
-    const [uid, id] = card.dataset.g.split('|'), t = galleryList().find(q => q.uid === uid && q.id === id);
+    const a = b ? b.dataset.gact : 'play';
+    if (card.dataset.staff != null) {
+      const def = STAFF_TRACKS[Number(card.dataset.staff)];
+      if (!def) return;
+      sound.click();
+      if (a === 'play') startRace(def, 'showcase');
+      else if (a === 'board') openBoard(def, b);
+      else if (a === 'copy') openDraft('editor.copy.' + def.id, def);
+      return;
+    }
+    const t = galleryList().find(q => q.id === card.dataset.g);
     if (!t) return;
-    const def = galleryDef(t), a = b ? b.dataset.gact : 'play';
+    const def = galleryDef(t);
     sound.click();
     if (a === 'play') startRace(def, 'gallery');
     else if (a === 'board') openBoard(def, b);
-    else if (a === 'author' && hasAuthor(t)) return raceAuthor(t);
+    else if (a === 'author') return raceAuthor(t);
+    else if (a === 'copy') openDraft('editor.copy.' + t.id, def);
     else if (a === 'like') {
       if (!O.ready || O.canWrite === false) { toast('View-only: you cannot like tracks', true); return; }
       write(() => updatePlayer(mine => {
@@ -579,8 +731,7 @@ const online = (() => {
         if (likes[t.id]) delete likes[t.id]; else likes[t.id] = 1;
         return { doc: Object.assign({}, mine, { likes }) };
       }));
-    } else if (a === 'edit') globalThis.StudioUI?.edit(t);
-    else if (a === 'del') globalThis.StudioUI?.removeTrack(t);
+    }
   }
   function hasAuthor(track) {
     return /^author-[a-f0-9]{32}$/.test(track.author?.replay || '') &&
@@ -604,7 +755,10 @@ const online = (() => {
   }
   async function raceAuthor(track) {
     try {
-      const data = await globalThis.StudioUI.ghost(track.id), frames = replayFrames(data, track);
+      if (!hasAuthor(track) || !boardPlayerId(track.by) || !O.db) throw Error('Unavailable replay');
+      const snap = await withNetworkTimeout(O.db.doc('ghosts/' + track.by + '/g/' + track.author.replay).get());
+      const exists = typeof snap?.exists === 'function' ? snap.exists() : snap?.exists;
+      const data = exists ? snap.data() : null, frames = replayFrames(data, track);
       if (!frames) throw Error('Unavailable replay');
       if (G.screen !== 'tracks' || tabWorld !== 'community') return;
       const { id, name, world, code, medals } = galleryDef(track);
@@ -629,15 +783,23 @@ const online = (() => {
       if (go.disabled) return;
       if (proof !== currentAuthorRun()) { msg.textContent = 'The draft changed. Complete another test drive.'; return; }
       const name = input.value.replace(/[^\p{L}\p{N} .,!?'&()-]/gu, '').trim().slice(0, 32) || 'Untitled';
+      if (blockedRacingName(name)) { msg.textContent = 'That name is not allowed. Please choose another one.'; return; }
       go.disabled = true; msg.textContent = 'Publishing your track and author ghost…';
       try {
-        const track = await globalThis.StudioUI.savePublication(proof,name,editor.publication);
-        editor.publication = {id:track.id,revision:track.revision}; editor.name = track.name;
+        if (!O.ready) await withNetworkTimeout(Promise.resolve(connect()));
+        if (!O.ready || !O.db || O.canWrite === false || !boardPlayerId(O.uid)) throw Error('Connect to the internet to publish.');
+        const { draft, ...ghost } = proof;
+        await withNetworkTimeout(O.db.doc('ghosts/' + O.uid + '/g/' + proof.replay).set(ghost));
+        const id = immutableGhostId('t'), track = { v: 1, name, world: proof.world, code: proof.code, by: O.uid,
+          authorName: getRacingName() || 'Builder', at: Date.now(), author: { replay: proof.replay, steps: proof.steps } };
+        await withNetworkTimeout(O.db.doc('tracks/' + id).set(track));
+        trackFeed.list = [{ id, ...track }].concat(trackFeed.list);
+        editor.publication = { id }; editor.name = name;
         if (editingDraft() && editor === G.editor) saveEditor();
         if ($('pubGo') === go && G.overlay === 'board') hideOverlay();
-        toast('Published! Find your track in All Races → Community.');
+        toast('Published! Find your track in All Races → Community → Player tracks.');
       } catch (e) {
-        msg.textContent = e.message || 'Upload failed. Your verified run is saved.';
+        msg.textContent = (e && e.message) || 'Upload failed. Your verified run is saved.';
         go.disabled = false;
       }
     };
@@ -890,9 +1052,9 @@ const online = (() => {
   return {
     get ready() { return feedState('scores') === 'live'; },
     get hasRoom() { return !!O.room && navigator.onLine !== false; },
-    get galleryStatus() { return globalThis.StudioUI?.state() || 'idle'; }, connect,
+    get galleryStatus() { return trackFeed.state; }, connect, loadTracks,
     onlineCount: () => new Set(O.lobbyPeers.filter(p => p.kind === 'viewer').map(p => p.by || p.peer)).size,
     galleryCount: () => galleryList().length, submit, openBoard, renderGallery, galleryClick, publishTrack,
-    snapshotChallenge, fetchChallenge, racingNameChanged, openParty, leaveParty, backToParty, partyFinished, peerCars, tick, _O: O,
+    snapshotChallenge, fetchChallenge, racingNameChanged, knockoutRivals, submitEndless, openEndlessBoard, openParty, leaveParty, backToParty, partyFinished, peerCars, tick, _O: O,
   };
 })();

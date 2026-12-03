@@ -38,6 +38,8 @@
   #hud.rival #targetBox { max-width: 30vw; overflow-wrap: anywhere; }
   #cpBox { position: absolute; top: 18px; left: 22px; background: var(--panel); padding: 6px 16px 4px; box-shadow: 5px 5px 0 rgba(0,0,0,.25); border-left: 4px solid var(--blue); }
   #cpBox .lbl { font-size: 13px; opacity: .7; margin-right: 8px; letter-spacing: 1px; }
+  #cpBox.danger { border-left-color: #ff3b30; background: rgba(120,18,14,.85); animation: dangerPulse .5s ease-in-out infinite alternate; }
+  @keyframes dangerPulse { to { transform: scale(1.06); } }
   #cpNum { font-family: var(--num); font-size: 34px; line-height: 30px; font-weight: 600; vertical-align: middle; }
   #cpDots { display: inline-block; margin-left: 10px; vertical-align: middle; }
   #cpDots i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; transform: rotate(45deg); border: 2px solid #5b9bff; box-sizing: border-box; }
@@ -408,7 +410,7 @@
   <div id="timerBox" class="sk"><div class="un" id="time">0:00.000</div></div>
   <div id="trackLabel"></div>
   <div id="split"><span class="un"></span></div>
-  <div id="cpBox" class="sk"><span class="un"><span class="lbl">CHECKPOINTS</span><span id="cpNum">0/0</span><span id="cpDots"></span></span></div>
+  <div id="cpBox" class="sk"><span class="un"><span class="lbl" id="cpLabel">CHECKPOINTS</span><span id="cpNum">0/0</span><span id="cpDots"></span></span></div>
   <div id="targetBox" class="sk"><span class="un" id="target"></span></div>
   <div id="rankedRaceInfo" class="hidden"><strong id="rankHudRival"></strong><span id="rankHudStatus"></span></div>
   <div id="boostTag" class="sk"><span class="un">BOOST</span></div>
@@ -432,6 +434,7 @@
   </div>
   <nav class="mbtns" aria-label="Game menu">
     <button class="mbtn primary" data-act="play"><span class="un">PLAY</span></button>
+    <button class="mbtn endless" data-act="endless"><span class="un">ENDLESS RUSH</span><b class="new-tag">NEW</b></button>
     <button class="mbtn" data-act="garage"><span class="un">GARAGE</span></button>
     <button class="mbtn" data-act="editor"><span class="un">TRACK EDITOR</span></button>
     <button class="mbtn" data-act="challenges"><span class="un">CHALLENGES</span></button>
@@ -451,14 +454,25 @@
         <h2 id="modesTitle" tabindex="-1">CHOOSE A <span>RACE</span></h2>
       </div>
     </header>
-    <section class="featured-track" aria-labelledby="featuredRaceName">
-      <img class="feature-map" src="neon-eight-route.png" width="360" height="160" alt="Neon Figure Eight course map">
+    <section class="featured-track endless-feature" aria-labelledby="featuredRaceName">
+      <svg class="feature-map" viewBox="0 0 120 100" aria-hidden="true">
+        <rect x="0" y="0" width="120" height="100" fill="#1d2735"/>
+        <polygon points="58,8 74,8 86,62 50,62" fill="#4a5361"/>
+        <polygon points="64,8 68,8 70,62 64,62" fill="#f2c230"/>
+        <polygon points="50,62 86,62 90,74 46,74" fill="#3a414c"/>
+        <polygon points="40,78 58,76 56,86 38,88" fill="#3a414c"/>
+        <polygon points="64,80 84,78 86,90 66,92" fill="#4a5361"/>
+        <polygon points="47,92 58,90 57,97 46,99" fill="#3a414c"/>
+        <polygon points="60,40 74,40 76,52 58,52" fill="#ff5a1f"/>
+        <polygon points="62,52 72,52 73,56 61,56" fill="#1b1c20"/>
+      </svg>
       <div class="featured-copy">
-        <h3 id="featuredRaceName">Neon Figure Eight</h3>
-        <p>Night City · 4 checkpoints</p>
+        <h3 id="featuredRaceName">Endless Rush <b class="new-tag">NEW</b></h3>
+        <p>The road builds ahead of you and falls away behind you. How far can you go?</p>
+        <p class="endless-best"><span id="endlessBest"></span> <button type="button" class="open-ghost endless-board" data-act="endlessBoard">Today’s leaderboard</button></p>
       </div>
       <div class="featured-buttons">
-        <button class="drive-eight mode-entry" data-act="showcaseRace" data-preview-key="showcase" aria-label="Race Neon Figure Eight"><span class="un">RACE THIS TRACK</span></button>
+        <button class="drive-eight mode-entry" data-act="endless" data-preview-key="endless" aria-label="Start Endless Rush"><span class="un">RUSH ▶</span></button>
         <button class="open-ghost" data-act="ghostHub">Open a friend’s ghost</button>
       </div>
     </section>
@@ -467,6 +481,11 @@
         <span class="mode-label">Campaign</span>
         <span class="mode-description">Earn bronze to unlock the next track. Three bronzes open the next world.</span>
         <span class="mode-stat" id="mCampaign"></span>
+      </button>
+      <button class="race-card mode-entry" id="mKnockoutCard" data-act="knockout" data-preview-key="knockout">
+        <span class="mode-label">Knockout <b class="new-tag">NEW</b></span>
+        <span class="mode-description">Race 20 ghosts. The slowest are knocked out at every checkpoint.</span>
+        <span class="mode-stat" id="mKnockout">BE THE LAST ONE LEFT</span>
       </button>
       <button class="race-card mode-entry" id="mRankedCard" data-act="ranked" data-preview-key="ranked">
         <span class="mode-label">Ranked</span>
@@ -477,11 +496,6 @@
         <span class="mode-label">Daily Track</span>
         <span class="mode-description">A new track every day, the same for everyone.</span>
         <span class="mode-stat" id="mDaily"><span id="previewDailyCourse"></span> · <span id="previewDailyName"></span><span id="mDailyBest"></span></span>
-      </button>
-      <button class="race-card mode-entry" id="mPartyCard" data-act="party" data-preview-key="party">
-        <span class="mode-label">Party Race</span>
-        <span class="mode-description">Choose a track with friends and race together live.</span>
-        <span class="mode-stat" id="mParty"></span>
       </button>
       <button class="race-card mode-entry" id="mCommunityCard" data-act="community" data-preview-key="community">
         <span class="mode-label">Community</span>
@@ -545,7 +559,7 @@
         <div class="garage-label">Decal</div><div id="stickers" class="stickers" role="group" aria-label="Decal"></div>
       </div>
       <div id="garageShop" class="hidden">
-        <h3>Parts &amp; nametags</h3>
+        <h3>Shop</h3>
         <div id="garageStock" role="group" aria-label="Preview a shop item"></div>
       </div>
       <div id="garageCrates" class="hidden">
@@ -671,7 +685,7 @@
 
 <!-- replay and photo mode -->
 <div id="replay" class="screen hidden">
-  <div class="rptop"><span id="rpTitle" tabindex="-1">REPLAY</span><span class="rphelp">SPACE play/pause · ← → skip · C camera · P photo · H hide · ESC exit</span></div>
+  <div class="rptop"><span id="rpTitle" tabindex="-1">REPLAY</span><span class="rphelp">SPACE play/pause · ← → skip · C camera · H hide · ESC exit</span></div>
   <div class="rpbar">
     <button class="btn2" id="rpRestartBtn" data-act="rpRestart" aria-label="Restart replay"><span class="un">⏮</span></button>
     <button class="btn2" id="rpPlayBtn" data-act="rpPlay"><span class="un">❚❚</span></button>
@@ -680,7 +694,6 @@
     <button class="btn2" id="rpSpeedBtn" data-act="rpSpeed"><span class="un">1x</span></button>
     <div id="rpCams"></div>
     <button class="btn2" data-act="rpHide"><span class="un">HIDE UI</span></button>
-    <button class="bigbtn" data-act="rpShot"><span class="un">📷 PHOTO</span></button>
     <button class="btn2" data-act="rpExit"><span class="un">EXIT</span></button>
   </div>
 </div>
@@ -743,7 +756,6 @@
   <div class="plist">
     <button class="mbtn primary" data-act="resume"><span class="un">RESUME</span></button>
     <button class="mbtn" data-act="restart"><span class="un">RESTART</span></button>
-    <button class="mbtn" data-act="photo"><span class="un">📷 PHOTO MODE</span></button>
     <button class="mbtn" data-act="pset"><span class="un">SETTINGS</span></button>
     <button class="mbtn" id="pauseQuit" data-act="quit"><span class="un">QUIT TO TRACKS</span></button>
   </div>
@@ -774,7 +786,7 @@
     <div class="snote padnote" id="padStatus"></div>
     <div class="snote padnote">Controller: right trigger gas · left trigger brake · stick steer · A drift · X checkpoint · Y retry · Start pause</div>
   </div>
-  <div class="finbtns"><button class="bigbtn" id="settingsDone"><span class="un">DONE</span></button></div>
+  <div class="finbtns"><button class="bigbtn" id="settingsDone"><span class="un">DONE</span></button><button class="btn2 owner-link" data-act="ownerSignIn"><span class="un">OWNER SIGN-IN</span></button></div>
 </div>
 <div id="finish" class="overlay hidden">
   <section id="finishSheet" tabindex="-1" aria-labelledby="finishHeading finTime finMedal">
@@ -790,9 +802,10 @@
     <div id="finSector"></div>
     <div id="finUnlock"></div>
     <div class="finish-tools">
-      <button data-act="replay"><span>▶ REPLAY · V</span></button>
+      <button id="finReplayBtn" data-act="replay"><span>▶ REPLAY · V</span></button>
       <button class="hidden" id="ghostShareBtn" data-act="shareGhost"><span>BEAT MY TIME</span></button>
       <button class="hidden" id="shareBtn" data-act="share"><span>COPY RESULT</span></button>
+      <button class="hidden" id="finBoardBtn" data-act="endlessBoard"><span>LEADERBOARD</span></button>
       <button id="finMenuBtn" data-act="quit"><span>TRACKS · ESC</span></button>
     </div>
   </section>
@@ -817,14 +830,8 @@
 <div id="ghostHub" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ghostTitle">
   <div class="ghost-panel">
     <button type="button" class="btn2 ghost-back" data-act="ghostBack"><span class="un">← BACK</span></button>
-    <h2 id="ghostTitle">Beat my ghost</h2>
+    <h2 id="ghostTitle">Open a challenge</h2>
     <section id="ghostHome">
-      <h3>Neon Figure Eight</h3>
-      <p>Run beneath the Night City overpass, climb onto the bridge, then jump the road you came in on.</p>
-      <div class="ghost-actions">
-        <button class="bigbtn" data-act="showcaseRace"><span class="un">RACE THE TRACK ▶</span></button>
-        <button class="btn2" data-act="showcaseEdit"><span class="un">EDIT A COPY</span></button>
-      </div>
       <label for="ghostImport">Have a challenge from a friend?</label>
       <textarea id="ghostImport" rows="2" maxlength="250000" placeholder="Paste the challenge link or code" spellcheck="false"></textarea>
       <button class="btn2" data-act="ghostImport"><span class="un">OPEN CHALLENGE</span></button>
@@ -879,6 +886,8 @@
 <script src="js/render.js"></script>
 <script src="js/economy.js"></script>
 <script src="js/game.js"></script>
+<script src="js/endless.js"></script>
+<script src="js/knockout.js"></script>
 <script src="js/ranked-race.js"></script>
 <script src="js/backend.js"></script>
 <script src="js/online.js"></script>

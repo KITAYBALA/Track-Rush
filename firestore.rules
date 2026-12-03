@@ -50,6 +50,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Player tracks from the Track Editor. Anyone can publish; nobody can change or delete a published
+    // track from the game (delete unwanted ones in the Firebase console). Each needs a verified author run.
+    match /tracks/{track} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['v', 'name', 'world', 'code', 'by', 'authorName', 'at', 'author'])
+        && request.resource.data.v == 1
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 32
+        && request.resource.data.world in ['valley', 'desert', 'snow', 'city']
+        && request.resource.data.code is string && request.resource.data.code.size() <= 6000
+        && request.resource.data.by is string && request.resource.data.by.size() <= 128
+        && (!('authorName' in request.resource.data) || (request.resource.data.authorName is string && request.resource.data.authorName.size() <= 64))
+        && request.resource.data.at is int
+        && request.resource.data.author is map && request.resource.data.author.keys().hasOnly(['replay', 'steps'])
+        && request.resource.data.author.replay is string && request.resource.data.author.replay.size() <= 64
+        && request.resource.data.author.steps is int && request.resource.data.author.steps >= 120 && request.resource.data.author.steps <= 216000;
+      allow update, delete: if false;
+    }
+
     // Ghost replays (f = recorded positions) and challenge links (token).
     match /ghosts/{player}/g/{key} {
       allow read: if true;
