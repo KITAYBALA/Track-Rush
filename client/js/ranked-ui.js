@@ -302,6 +302,11 @@ const rankedUI = (() => {
     if (gen === generation) { busy = ''; render(); if (connection === 'ready') schedulePoll(); }
   }
   function enter() { show(); return connect(); }
+  // The live Ranked server was built when there were eight driver tags and five tag colours, and it turns
+  // away a queue request with any other one. Newer tags and colours stay in solo play and leaderboards.
+  const SERVER_TAGS = new Set(['tag-late-braker', 'tag-apex-hunter', 'tag-kerb-surfer', 'tag-night-shift', 'tag-slipstream',
+    'tag-photo-finish', 'tag-pole-sitter', 'tag-lap-legend']);
+  const SERVER_TAG_COLORS = new Set(['ink-ice', 'ink-apricot', 'ink-lilac', 'ink-seafoam', 'ink-podium-gold']);
   function queueAppearance() {
     if (!state?.queueLook) return {};
     // The Ranked server only knows the older parts: send newer ones as the default.
@@ -312,7 +317,7 @@ const rankedUI = (() => {
       return {look:look.map((n,i) => n < oldSizes[i] ? n : 0)};
     }
     const nametag = RushEconomy.tagId, nametagColor = RushEconomy.tagColorId;
-    return {look, ...(tagNames.has(nametag) ? {nametag} : {}), ...(RushCollection.colorFor(nametagColor) ? {nametagColor} : {})};
+    return {look, ...(SERVER_TAGS.has(nametag) ? {nametag} : {}), ...(SERVER_TAG_COLORS.has(nametagColor) ? {nametagColor} : {})};
   }
   async function command(label, path, method = 'POST') {
     if (busy) return false;
@@ -321,7 +326,13 @@ const rankedUI = (() => {
     busy = label; fault = ''; render();
     try {
       const body = method === 'DELETE' ? undefined : label === 'join' ? queueAppearance() : {};
-      const snap = await request(path, method, body);
+      let snap;
+      try { snap = await request(path, method, body); }
+      catch (error) {
+        // If the server still refuses the car's look or tag, join without them rather than not at all.
+        if (label !== 'join' || !['badge', 'appearance'].includes(error.code) || gen !== generation) throw error;
+        snap = await request(path, method, {});
+      }
       if (gen !== generation) return false;
       accept(snap); return true;
     } catch (error) {
