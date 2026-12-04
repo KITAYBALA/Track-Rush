@@ -555,11 +555,11 @@ function trackPieces(trk, th, rnd, allPieces, tb, gh, anims, tileMeshes) {
   const sunny = trk.code === TRACKS[0].code;
   let lastCandidate = -9, lastShown = -20;
   trk.tiles.forEach((t, idx) => {
-    const own = tileMeshes ? new MeshBuilder() : null;
-    piece(own || allPieces, t, idx);
-    if (own) tileMeshes.set(t, own);
+    const own = tileMeshes ? new MeshBuilder() : null, ownSigns = tileMeshes ? new TexBuilder() : null;
+    piece(own || allPieces, t, idx, ownSigns || tb);
+    if (own) { tileMeshes.set(t, own); if (ownSigns.d.length) (tileMeshes.signs ||= new Map()).set(t, ownSigns); }
   });
-  function piece(mb, t, idx) {
+  function piece(mb, t, idx, tb) {
     const next = trk.toks[t.idx + 1], prevTok = trk.toks[t.idx - 1];
     if (t.kind === 'straight' && t.type === 'pipe') {
       halfPipe(mb, t, th);
@@ -1028,9 +1028,10 @@ function buildWorld(trk, themeKey, opts = {}) {
   }
   // Endless Rush: every piece is drawn on its own, moved by the matrix the game sets when it falls.
   if (tileMeshes) for (const [t, mesh] of tileMeshes) anims.push({ mesh, fn: () => t.fallM || TILE_STILL });
+  const tileSigns = tileMeshes?.signs ? [...tileMeshes.signs].map(([t, mesh]) => ({ mesh, fn: () => t.fallM || TILE_STILL })) : [];
   const theme = themeWith(th, cond);
   if (opts.homeGrid) Object.assign(theme, { grade: [0.2, 1.1, 1], glow: [1, 0.95, 0.82], glowAmt: 1 });
-  return { props, ground, signs, water, emissive, anims, smoke, center: [cx, 0, cz], gh, theme, themeKey, lake, lakeR, standSide, lamps, cond, homeGrid: !!opts.homeGrid };
+  return { props, ground, signs, tileSigns, water, emissive, anims, smoke, center: [cx, 0, cz], gh, theme, themeKey, lake, lakeR, standSide, lamps, cond, homeGrid: !!opts.homeGrid };
 
   // ================= theme scenery functions =================
   function tree(x, z, s, kind) {

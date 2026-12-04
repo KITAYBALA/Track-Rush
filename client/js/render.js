@@ -167,9 +167,9 @@ void main() {
 }`;
 const TEX_VS = `
 attribute vec3 aPos; attribute vec2 aUV; attribute float aShade;
-uniform mat4 uProj, uView;
+uniform mat4 uProj, uView, uModel;
 varying vec2 vUV; varying vec3 vW; varying float vShade;
-void main() { vUV = aUV; vW = aPos; vShade = aShade; gl_Position = uProj * uView * vec4(aPos, 1.0); }`;
+void main() { vec4 w = uModel * vec4(aPos, 1.0); vUV = aUV; vW = w.xyz; vShade = aShade; gl_Position = uProj * uView * w; }`;
 const TEX_FS = PREC + `
 varying vec2 vUV; varying vec3 vW; varying float vShade;
 uniform sampler2D uTex; uniform vec3 uCam, uFog, uLight, uGrade; uniform vec2 uFogRange;
@@ -203,7 +203,7 @@ const litAttributes = ['aPos', 'aNor', 'aCol', 'aSurface'];
 const LP_FULL = compile(LIT_VS, '#define DETAIL\n#define NL 8\n' + LIT_FS, litAttributes, LIT_UNIS); LP_FULL.nl = 8;
 const LP_LITE = compile(LIT_VS, '#define NL 4\n' + LIT_FS, litAttributes, LIT_UNIS); LP_LITE.nl = 4;
 let LP = LP_FULL;
-const TP = compile(TEX_VS, TEX_FS, ['aPos', 'aUV', 'aShade'], ['uProj', 'uView', 'uTex', 'uCam', 'uFog', 'uLight', 'uFogRange', 'uGrade']);
+const TP = compile(TEX_VS, TEX_FS, ['aPos', 'aUV', 'aShade'], ['uProj', 'uView', 'uModel', 'uTex', 'uCam', 'uFog', 'uLight', 'uFogRange', 'uGrade']);
 const DP = compile(DEPTH_VS, DEPTH_FS, ['aPos'], ['uLightVP', 'uModel']);
 
 // ---------------------------------------------------------------------
@@ -447,6 +447,9 @@ function buildSky(th) {
 
 function setWorld(world) {
   for (const k of ['ground', 'props', 'signs', 'water', 'sky', 'emissive']) free(R[k]);
+  for (const s of R.tileSigns || []) free(s.m);
+  // Endless Rush: each road piece's signs move with the piece
+  R.tileSigns = (world.tileSigns || []).map(s => ({ m: upload(s.mesh, 6), fn: s.fn }));
   for (const a of R.anims) free(a.m);
   R.world = world; R.theme = world.theme; R.lamps = world.lamps || [];
   R.ground = upload(world.ground); R.props = upload(world.props); R.signs = upload(world.signs, 6);
@@ -683,12 +686,19 @@ function renderFrame(v) {
   gl.uniform3fv(TP.uCam, v.eye); gl.uniform3fv(TP.uFog, th.fog); gl.uniform2fv(TP.uFogRange, th.fogRange);
   gl.uniform3fv(TP.uLight, th.signLight || lerp3([0.95, 0.95, 0.95], th.sunCol, 0.15)); gl.uniform3fv(TP.uGrade, gradeU);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlasTex); gl.uniform1i(TP.uTex, 0);
-  if (R.signs && R.signs.count) {
-    gl.bindBuffer(gl.ARRAY_BUFFER, R.signs.buf);
-    gl.enableVertexAttribArray(TP.aPos); gl.vertexAttribPointer(TP.aPos, 3, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(TP.aUV); gl.vertexAttribPointer(TP.aUV, 2, gl.FLOAT, false, 24, 12);
-    gl.enableVertexAttribArray(TP.aShade); gl.vertexAttribPointer(TP.aShade, 1, gl.FLOAT, false, 24, 20);
-    gl.drawArrays(gl.TRIANGLES, 0, R.signs.count);
+  gl.uniformMatrix4fv(TP.uModel, false, IDENTITY);
+  const signSets = [];
+  if (R.signs && R.signs.count) signSets.push([R.signs, IDENTITY]);
+  for (const s of R.tileSigns || []) if (s.m && s.m.count) signSets.push([s.m, s.fn()]);
+  if (signSets.length) {
+    for (const [mesh, model] of signSets) {
+      gl.uniformMatrix4fv(TP.uModel, false, model);
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+      gl.enableVertexAttribArray(TP.aPos); gl.vertexAttribPointer(TP.aPos, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(TP.aUV); gl.vertexAttribPointer(TP.aUV, 2, gl.FLOAT, false, 24, 12);
+      gl.enableVertexAttribArray(TP.aShade); gl.vertexAttribPointer(TP.aShade, 1, gl.FLOAT, false, 24, 20);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
     gl.disableVertexAttribArray(TP.aShade);
   }
 

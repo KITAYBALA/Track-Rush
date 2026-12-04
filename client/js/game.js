@@ -414,8 +414,18 @@ function simStep(inp, tickEnd) {
       if (G.mode === 'endless') Endless.tick();
       checkGates();
     }
+    if (G.mode === 'endless' && !car.loop && car.pos[1] < G.trk.minY - 0.5) {
+      // Below every piece of road the car can only come down on the ground. The run ends when it lands
+      // (or drops 12 m below the road over a deep valley), and the car stays where it hit the ground.
+      const ground = G.world.gh(car.pos[0], car.pos[2]) + 0.45, down = car.pos[1] <= ground;
+      if (r.state === 'running' && (down || car.pos[1] < G.trk.minY - 12)) Endless.fell();
+      if (down) {
+        if (len(car.vel) > 2) Endless.landed();
+        car.pos[1] = ground; car.vel = [0, 0, 0]; car.prevPos = car.pos.slice();
+      }
+      return;
+    }
     if (car.pos[1] < G.trk.minY - 12 && !car.loop) {
-      if (G.mode === 'endless' && r.state === 'running') { Endless.fell(); return; }
       if (r.state === 'finished') { car.vel = [0, 0, 0]; car.prevPos = car.pos.slice(); }
       else { const hadCp = !!r.lastCp; respawn(); if (G.mode === 'tutorial') showSplit(hadCp ? 'OOPS! BACK TO THE LAST CHECKPOINT' : 'OOPS! FELL OFF, TRY AGAIN', 'info', 2600); }
     }

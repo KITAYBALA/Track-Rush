@@ -22,7 +22,8 @@ const Endless = (() => {
   const paceFor = n => Math.min(0.9, 0.58 + 0.04 * (n - 1));
   // The collapse is never further than this behind the car, so it is always a threat.
   const gapFor = n => Math.max(42, 100 - 7 * (n - 1));
-  const RISE_FROM = 190, RISE_TO = 110;   // pieces rise into place between these distances ahead
+  const RISE_FROM = 175, RISE_TO = 95;   // pieces drop into place from the sky between these distances ahead
+  const DUST = { valley: [0.56, 0.49, 0.40], desert: [0.88, 0.70, 0.50], snow: [0.93, 0.95, 0.98], city: [0.45, 0.46, 0.50] };
   const specs = new Map();
   let run = null;
 
@@ -134,6 +135,12 @@ const Endless = (() => {
 
   function collapse(st, t) {
     t.fallT = 0;
+    // a burst of dust from the broken edge
+    const tint = DUST[st.spec.world] || DUST.valley;
+    for (let k = 0; k < 7; k++) {
+      const q = add(t.pivot, [(Math.random() - 0.5) * 16, 0.2, (Math.random() - 0.5) * 16]);
+      spawn(q, [(Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3], 1.0, 0.8, 1.8, tint, 0.22, 0.4);
+    }
     for (const list of st.trk.cells.values()) {
       const at = list.indexOf(t);
       if (at >= 0) list.splice(at, 1);
@@ -163,14 +170,24 @@ const Endless = (() => {
       if (t.fallT >= 0) {
         if (t.fallT > 4) continue;
         t.fallT += dt;
-        const drop = 0.5 * 26 * t.fallT * t.fallT + 2 * t.fallT, c = t.pivot;
-        const tilt = t.spin * t.fallT;
+        // a slow start, then faster: the piece stays in sight while it tips over and drops away
+        const drop = 7 * t.fallT * t.fallT + 0.6 * t.fallT, c = t.pivot;
+        const tilt = t.spin * 2.2 * t.fallT;
         t.fallM = m4mul(m4T(c[0], c[1] - drop, c[2]), m4mul(t.idx % 2 ? m4Rx(tilt) : m4Rz(tilt), m4T(-c[0], -c[1], -c[2])));
         continue;
       }
+      // The next piece to go trembles for a moment before it breaks away.
+      const toFall = st.ranges.get(t)[1] - st.front;
+      if (st.front > -Infinity && toFall < 7 && toFall > 0) {
+        const j = 0.18 * (1 - toFall / 7);
+        t.fallM = m4T((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j);
+        continue;
+      }
+      // Pieces ahead come down from the sky and settle into place, tipping level as they land.
       const ahead = st.ranges.get(t)[0] - carS;
-      const u = clamp((ahead - RISE_TO) / (RISE_FROM - RISE_TO), 0, 1);
-      t.fallM = u > 0 ? m4T(0, -48 * u * u, 0) : null;
+      const u = clamp((ahead - RISE_TO) / (RISE_FROM - RISE_TO), 0, 1), c = t.pivot;
+      t.fallM = u > 0 ? m4mul(m4T(c[0], c[1] + 42 * u * u, c[2]), m4mul(t.idx % 2 ? m4Rz(0.35 * u * t.spin * 3) : m4Rx(0.35 * u * t.spin * 3),
+        m4T(-c[0], -c[1], -c[2]))) : null;
     }
     // A low rumble when the collapse is close behind.
     const behind = carS - st.front;
@@ -179,13 +196,10 @@ const Endless = (() => {
       sound.thud(clamp(1 - behind / 40, 0.12, 0.6));
       G.cam.shake = Math.min(1, G.cam.shake + 0.08 * (1 - behind / 40));
     }
-    if (st.front > -Infinity && behind < 160 && Math.random() < dt * 30) {
+    if (st.front > -Infinity && behind < 160 && Math.random() < dt * 12) {
       const { p, d } = pointAt(st, Math.max(0, st.front)), side = rightOf(d);
-      for (let k = 0; k < 2; k++) {
-        const q = add(add(p, mul(side, (Math.random() - 0.5) * W)), [0, 0.3, 0]);
-        spawn(q, [(Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 2], 1.4, 1.6, 3.2,
-          WORLDS.indexOf(st.spec.world) === 1 ? [0.86, 0.66, 0.46] : [0.72, 0.70, 0.68], 0.35, 0.6);
-      }
+      const q = add(add(p, mul(side, (Math.random() - 0.5) * W)), [0, 0.3, 0]);
+      spawn(q, [(Math.random() - 0.5) * 2, 1.2 + Math.random() * 1.5, (Math.random() - 0.5) * 2], 0.9, 0.7, 1.6, DUST[st.spec.world] || DUST.valley, 0.2, 0.4);
     }
   }
 
@@ -231,8 +245,7 @@ const Endless = (() => {
     const r = G.race;
     if (!run || run.over) return;
     run.over = true;
-    r.state = 'finished'; r.finishSteps = r.steps; r.lastRun = null;
-    car.vel = [0, 0, 0]; car.prevPos = car.pos.slice();
+    r.state = 'finished'; r.finishSteps = r.steps; r.lastRun = null;   // the car falls on until it hits the ground
     const meters = Math.floor(run.best), dayKey = 'endless.best.' + run.date;
     const dayBest = store.get(dayKey, 0), allBest = store.get('endless.best', 0);
     if (meters > dayBest) store.set(dayKey, meters);
@@ -259,6 +272,13 @@ const Endless = (() => {
     setTimeout(() => { if (G.mode === 'endless' && G.screen === 'race' && run?.over && !G.overlay) showOverlay('finish'); }, 1100);
   }
 
+  // The car hit the ground after falling: dust and a heavy thud.
+  function landed() {
+    const tint = DUST[run?.stage?.spec.world] || DUST.valley;
+    for (let k = 0; k < 12; k++) spawn(add(car.pos, [(Math.random() - 0.5) * 4, 0.3, (Math.random() - 0.5) * 4]),
+      [(Math.random() - 0.5) * 6, 1 + Math.random() * 3, (Math.random() - 0.5) * 6], 1.2, 1.0, 2.6, tint, 0.3, 0.3);
+    sound.thud(1); sound.crunch(0.8); G.cam.shake = 1; buzz(40);
+  }
   const distanceText = m => m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m';
   function hud() {
     const st = run?.stage;
@@ -273,7 +293,7 @@ const Endless = (() => {
   }
 
   return Object.freeze({
-    startRun, tick, frame, stageClear, fell, hud, distanceText,
+    startRun, tick, frame, stageClear, fell, landed, hud, distanceText,
     get active() { return !!run && G.mode === 'endless'; },
     get needsFreshRun() { return !run || run.started || run.over; },
     get bestToday() { return store.get('endless.best.' + dayString(), 0); },
