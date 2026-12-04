@@ -172,6 +172,11 @@
   .srow label { font-size: 14px; letter-spacing: 2px; }
   .srow input[type=range] { width: 180px; accent-color: var(--orange); }
   .snote { font-family: system-ui, sans-serif; font-size: 12px; opacity: .7; margin-top: 10px; }
+  .privacy { grid-column: 1 / -1; margin-top: 12px; font-family: system-ui, sans-serif; font-size: 12.5px; line-height: 1.45; max-width: 640px; }
+  .privacy summary { font-family: var(--head); font-size: 14px; letter-spacing: 1px; cursor: pointer; opacity: .85; }
+  .privacy p { margin: 8px 0 0; opacity: .85; }
+  .privacy #forgetBtn { margin-top: 10px; font: inherit; font-weight: 700; padding: 7px 12px; background: #3a1418; color: #ffd8d8; border: 1px solid #a8424c; cursor: pointer; }
+  .privacy #forgetBtn.confirm { background: #a8242f; color: #fff; }
   #settings { touch-action: pan-y; overscroll-behavior: contain; }
   #settings .spanel { box-sizing: border-box; min-width: min(440px, calc(100% - 24px)); max-width: calc(100% - 24px); }
   #settings .nameRow { grid-column: 1 / -1; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,.16); }
@@ -785,6 +790,20 @@
     <div class="snote touchonly">Slider: put your thumb on the left pad and slide it to steer. Auto gas: the car speeds up by itself, you only steer and brake.</div>
     <div class="snote padnote" id="padStatus"></div>
     <div class="snote padnote">Controller: right trigger gas · left trigger brake · stick steer · A drift · X checkpoint · Y retry · Start pause</div>
+    <details class="privacy" id="privacyBox">
+      <summary>PRIVACY</summary>
+      <p>Track Rush has no accounts. It never asks for your email or your real name.</p>
+      <p><b>Online, for other players to see</b> (kept in Google Firebase): the racing name you choose, your driver tag and colour,
+        your best times and distances with the car you used, recordings of those runs (ghosts), tracks you publish, your likes
+        and the challenge links you share.</p>
+      <p><b>Only in this browser:</b> coins, garage, progress and settings, plus a random player ID and a secret key, so that only
+        this browser can change your online entries.</p>
+      <p>Before a time goes on a leaderboard, our server (on Vercel) checks it by driving your recorded run again. Like any website,
+        Firebase and Vercel see your internet address when the game connects; we use it only to stop spam and do not save it with
+        your data. We do not sell your data and use no tracking cookies. When you play on CrazyGames, their privacy policy applies too.</p>
+      <button id="forgetBtn" type="button">DELETE MY ONLINE DATA</button>
+      <p id="forgetStatus" role="status" aria-live="polite"></p>
+    </details>
   </div>
   <div class="finbtns"><button class="bigbtn" id="settingsDone"><span class="un">DONE</span></button><button class="btn2 owner-link" data-act="ownerSignIn"><span class="un">OWNER SIGN-IN</span></button></div>
 </div>

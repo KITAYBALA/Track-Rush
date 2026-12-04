@@ -32,7 +32,8 @@ This rebuilds the Worker, checks that it serves every browser asset byte-for-byt
 | Track Studio, owner verification and Sovereign tuning | `studio.mjs` and `client/js/studio-ui.js` |
 | Leaderboards, ghosts, and Party | `client/js/online.js`, `backend.js`, `ghost-link.js` and `ghost-hub.js` (all under `client/js/`) |
 | Database | `schema.sql` for a new local DB, `drizzle/` for the hosted migration history |
-| Build | `build-sim.mjs` generates `sim.mjs`; `build-worker.mjs` creates `dist/server/index.js` |
+| Online server: anti-cheat checks, names, likes, published tracks, links | `api/rush.js` (Vercel function), `server/verify.mjs`, `server/endless.mjs`, `server/firestore.mjs` |
+| Build | `build-sim.mjs` generates `sim.mjs`; `build-worker.mjs` creates `dist/server/index.js`; `build-rush-server.mjs` generates `server/rush-game.mjs` (the online checker's copy of the physics, tracks and name filter) |
 
 The game uses classic browser scripts loaded by `client/index.html`. The browser and server build share simulation code. Existing vehicle and cosmetic indices are stored in players' saves and replays. Ranked uses standardized handling; Sovereign belongs to the verified owner and has separate solo times. There are 24 campaign tracks and 32 pack items in this release.
 
@@ -45,6 +46,8 @@ The local server runs the Ranked and Studio Worker with a development SQLite dat
 The source contains the game's existing two public gallery seed tracks. Private owner credentials, live player records, browser saves, deployment tokens and database backups are outside this export.
 
 ## Publishing a deliberate update
+
+Leaderboard times are checked by `api/rush.js`: the browser records each run's controls (rounded to 1/1000, `recordControls` in `game.js`), and the server drives the run again with the same physics. Runs recorded by older game copies must still replay, so `npm test` replays fixed browser runs (`tools/fixtures/recorded-runs.json`); if a physics change breaks them, older handling needs a new handling version instead. After editing `core.js`, `worlds.js` tracks, the name filter or Endless rules, run `node build-rush-server.mjs`.
 
 The Netlify configuration publishes `client/` directly and installs `netlify/functions/ranked.mjs` as a same-origin relay. The relay points to the existing Track Rush Worker. On Windows, `Publish-to-Netlify.cmd` signs in through the official Netlify CLI and publishes to the Netlify project you select. Local development and tests do not deploy anything.
 

@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node build-worker.mjs",
     "dev": "npm run build && node tools/dev.mjs",
-    "test": "npm run build && node tools/smoke.mjs"
+    "test": "npm run build && node build-rush-server.mjs --check && node tools/smoke.mjs && node tools/rush-check.mjs",
+    "build:rush": "node build-rush-server.mjs"
   }
 }

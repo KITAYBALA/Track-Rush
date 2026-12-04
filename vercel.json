@@ -2,6 +2,9 @@
   "framework": null,
   "buildCommand": "echo Track Rush needs no build step on Vercel",
   "outputDirectory": "client",
+  "functions": {
+    "api/rush.js": { "maxDuration": 30 }
+  },
   "rewrites": [
     { "source": "/api/ranked/v1/:path*", "destination": "/api/ranked?__path=:path*" }
   ]

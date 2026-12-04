@@ -114,6 +114,10 @@ function makeBackend(fs) {
   if (!me || typeof me !== 'object' || Array.isArray(me)) me = {};
   const saveMe = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch (e) { /* no saving in private mode */ } };
   if (typeof me.id !== 'string' || !me.id) { me.id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); saveMe(); }
+  // A secret only this browser knows. The Track Rush server (api/rush.js) accepts changes to this
+  // player's times, name, likes and tracks only together with it.
+  const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  if (typeof me.key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(me.key)) { me.key = newKey(); saveMe(); }
 
   let profileSave, savedName;
   function ensureName() {
@@ -162,6 +166,9 @@ function makeBackend(fs) {
 
   const user = {
     id: async () => me.id,
+    key: async () => me.key,
+    // After "Delete my online data": start again as a new player.
+    renew: async () => { me = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), key: newKey() }; saveMe(); return me.id; },
     can: async () => true,          // anyone on the Netlify site can post times
     isOwner: async () => false,
     profiles: async ids => {        // names of other players, from the players collection

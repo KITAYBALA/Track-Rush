@@ -90,7 +90,7 @@ const TRAINING = { id: 't0', name: 'Training', world: 'valley', medals: null, tu
 // ---------------------------------------------------------------------
 // Game state
 // ---------------------------------------------------------------------
-const ZERO = { throttle: 0, brake: 0, steer: 0, hand: 0 };
+const ZERO = Object.freeze({ throttle: 0, brake: 0, steer: 0, hand: 0 });   // shared: nothing may change it
 const GHOST_EVERY = 4, CD_STEP = 66;
 const car = newCar(carPrefs.style);
 const G = {
@@ -135,7 +135,8 @@ function equipCar(look, version = HANDLING_VERSION) {
 function resetRun() {
   clearSteeringHistory();
   const r = G.race;
-  Object.assign(r, { steps: 0, cps: new Set(), lastCp: null, splits: [], frames: [], missingShown: false, usedBrake: false });
+  Object.assign(r, { steps: 0, cps: new Set(), lastCp: null, splits: [], frames: [], missingShown: false, usedBrake: false,
+    inputs: [], respawnSteps: [], countdownRun: false });
   const from = G.def && G.def.from != null ? G.trk.tiles.find(t => t.idx === G.def.from) : null;
   placeCar(car, from || G.trk.start, from ? 0 : S * 0.3);
   Object.assign(car, { onBoost: false, onIce: false, braking: false, lastType: null, air: 0 });
@@ -187,7 +188,7 @@ function restart() {
   // The guided first race waits for the player's first press of the gas, so the clock never runs
   // while someone is still finding the controls.
   const countdown = (r.runs === 0 && !r.firstRaceGuide) || G.mode === 'party';
-  r.state = countdown ? 'countdown' : 'ready'; r.cd = countdown ? 3 * CD_STEP : 0;
+  r.state = countdown ? 'countdown' : 'ready'; r.cd = countdown ? 3 * CD_STEP : 0; r.countdownRun = countdown;
   r.runs++; r.paused = false; SIM.t = 0;
   if (G.mode === 'tutorial') G.tut = null;
   if (!G.challenge) stats.runs++;
@@ -200,12 +201,13 @@ function restart() {
   $('cpLabel').textContent = 'CHECKPOINTS'; $('cpBox').classList.remove('danger');
   if (G.mode === 'knockout') Knockout.reset();
 }
-function respawn() {
+function respawn(asked = true) {
   if (G.mode === 'ranked' || G.mode === 'endless') return;
   const r = G.race;
   if (r.state === 'finished') return restart();
   if (r.state !== 'running') return;
   if (!G.challenge) stats.respawns++;
+  if (r.lastCp && asked) r.respawnSteps.push(r.steps);
   if (r.lastCp) { clearSteeringHistory(); placeCar(car, r.lastCp, checkpointRunup(G.trk, r.lastCp)); G.cam.snap = true; flash(); G.skidLast = [null, null]; sound.whoosh(0.45); } else restart();
 }
 function recordFrame(frames) {
@@ -286,7 +288,8 @@ function finish(gate) {
   r.state = 'finished'; r.finishSteps = r.steps; recordFrame(r.frames);
   const cond = { time: G.world.theme.night ? 'night' : 'day', weather: G.world.cond?.weather || 'clear' };
   const result = { handlingVersion: r.handlingVersion ?? HANDLING_VERSION, cond, steps: r.steps, splits: r.splits.slice(), splitOrder: Array.from(r.cps, t => t.idx),
-    finishGate: gate.idx, frames: r.frames, car: r.look.slice() };
+    finishGate: gate.idx, frames: r.frames, car: r.look.slice(),
+    drive: { v: 1, inputs: r.inputs.slice(), respawns: r.respawnSteps.slice(), countdown: !!r.countdownRun, rain: car.gripMul !== 1 } };
   r.lastRun = result;
   const ownerRun = result.car[0] === OWNER_CAR_STYLE;
   if (earnsCoins) RushEconomy.awardFinish(result).then(receipt => {
@@ -328,7 +331,9 @@ function finish(gate) {
   const openBefore = TRACKS.map((t, k) => unlocked(k));
   $('finSector').textContent = def.practice ? '' : sectorSummary(G.trk, result, prev);
   if (isBest) {
-    G.best = result; store.set(ownerRun ? ownerBestKey(def) : bestKey(def), result);
+    // The controls are kept only until the time is checked online (see online.js), not in the saved best.
+    const { drive, ...saved } = result;
+    G.best = result; store.set(ownerRun ? ownerBestKey(def) : bestKey(def), saved);
     if (ownerRun && G.mode === 'campaign' && m >= 0) {
       const key = trackRecordKey(def);
       Object.assign(ownerCourseMedals, store.get('ownerMedals', {}));
@@ -385,6 +390,16 @@ function revealFinish(result) {
     if (!G.overlay && G.screen === 'race' && G.race.state === 'finished' && G.race.lastRun === result) showOverlay('finish');
   }, 1000);
 }
+// The car drives on controls rounded to 1/1000, and each run keeps them (as runs of equal steps:
+// count, throttle, brake, steer, handbrake). The online checker replays them with the same physics.
+const roundControl = (v, min) => Math.round(Math.min(1, Math.max(min, Number(v) || 0)) * 1000);
+function recordControls(r, inp) {
+  const t = roundControl(inp.throttle, 0), b = roundControl(inp.brake, 0), s = roundControl(inp.steer, -1),
+        h = roundControl(inp.hand === true ? 1 : inp.hand, 0), list = r.inputs, n = list.length;
+  if (n && list[n - 4] === t && list[n - 3] === b && list[n - 2] === s && list[n - 1] === h) list[n - 5]++;
+  else list.push(1, t, b, s, h);
+  return { throttle: t / 1000, brake: b / 1000, steer: s / 1000, hand: h / 1000 };
+}
 function simStep(inp, tickEnd) {
   if (G.mode === 'ranked') { RankedRace.tick(inp, tickEnd); return; }
   const r = G.race;
@@ -402,7 +417,7 @@ function simStep(inp, tickEnd) {
   }
   if (r.state === 'running' || r.state === 'finished') {
     if (r.state === 'running') SIM.t = r.steps * DT; else SIM.t += DT;
-    physics(car, G.trk, r.state === 'running' ? inp : { throttle: 0, brake: 1, steer: 0, hand: 0 });
+    physics(car, G.trk, r.state === 'running' ? recordControls(r, inp) : { throttle: 0, brake: 1, steer: 0, hand: 0 });
     if (r.state === 'running') {
       // These are one-tick contacts. The stats pass consumes them before the next render.
       if (car.ev.pads) sound.whoosh(1);
@@ -418,7 +433,7 @@ function simStep(inp, tickEnd) {
       // Below every piece of road the car can only come down on the ground. The run ends when it lands
       // (or drops 12 m below the road over a deep valley), and the car stays where it hit the ground.
       const ground = G.world.gh(car.pos[0], car.pos[2]) + 0.45, down = car.pos[1] <= ground;
-      if (r.state === 'running' && (down || car.pos[1] < G.trk.minY - 12)) Endless.fell();
+      if (r.state === 'running' && (down || car.pos[1] < G.trk.minY - EndlessCore.FALL_DEPTH)) Endless.fell();
       if (down) {
         if (len(car.vel) > 2) Endless.landed();
         car.pos[1] = ground; car.vel = [0, 0, 0]; car.prevPos = car.pos.slice();
@@ -427,7 +442,7 @@ function simStep(inp, tickEnd) {
     }
     if (car.pos[1] < G.trk.minY - 12 && !car.loop) {
       if (r.state === 'finished') { car.vel = [0, 0, 0]; car.prevPos = car.pos.slice(); }
-      else { const hadCp = !!r.lastCp; respawn(); if (G.mode === 'tutorial') showSplit(hadCp ? 'OOPS! BACK TO THE LAST CHECKPOINT' : 'OOPS! FELL OFF, TRY AGAIN', 'info', 2600); }
+      else { const hadCp = !!r.lastCp; respawn(false); if (G.mode === 'tutorial') showSplit(hadCp ? 'OOPS! BACK TO THE LAST CHECKPOINT' : 'OOPS! FELL OFF, TRY AGAIN', 'info', 2600); }
     }
     return;
   }
@@ -1482,6 +1497,21 @@ $('settings').addEventListener('click', e => {
 });
 $('set_volume').addEventListener('input', e => { settings.volume = e.target.value / 100; sound.volume(settings.volume); store.set('settings', settings); });
 $('set_music').addEventListener('input', e => { settings.music = e.target.value / 100; music.volume(settings.music); store.set('settings', settings); });
+// Settings → Privacy → Delete my online data: a second press confirms.
+$('forgetBtn').addEventListener('click', async () => {
+  const button = $('forgetBtn'), status = $('forgetStatus');
+  if (!button.classList.contains('confirm')) {
+    button.classList.add('confirm'); button.textContent = 'PRESS AGAIN TO DELETE';
+    status.textContent = 'This removes your name, times, ghosts, tracks and likes from the online leaderboards. It cannot be undone. Your progress on this device stays.';
+    return;
+  }
+  button.disabled = true; status.textContent = 'Deleting…';
+  try {
+    const result = await online.forgetMe();
+    status.textContent = 'Done. Your online data was deleted (' + result.removed + ' entries). New times will start a fresh entry.';
+  } catch (e) { status.textContent = e?.message || 'Could not delete right now. Try again later.'; }
+  button.disabled = false; button.classList.remove('confirm'); button.textContent = 'DELETE MY ONLINE DATA';
+});
 $('settingsDone').addEventListener('click', () => {
   if (settingsBack === 'pause') showOverlay('pause'); else hideOverlay();
   const selector = settingsBack === 'pause' ? '[data-act="pset"]' : '[data-act="settings"]';

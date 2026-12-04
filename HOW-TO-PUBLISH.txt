@@ -21,8 +21,35 @@ You do not need to upload anything.
 
 What runs where:
 - client/          the game itself (all pages, code and pictures)
-- api/ranked.js    the Vercel connection for Ranked and Community tracks
+- api/ranked.js    the Vercel connection for Ranked and the Track Studio
+- api/rush.js      the online server: checks leaderboard times and saves names, likes, tracks and links
+- server/          the online server's parts (server/rush-game.mjs is a copy of the game's physics)
 - vercel.json      Vercel settings
+
+
+ONLINE SERVER (anti-cheat), one time only
+-----------------------------------------
+Every leaderboard time is checked on the server: it drives the recorded run again with the game's own
+physics, and only the time it reaches goes on the board. The server needs a key to write to Firebase.
+Do these steps in this order.
+
+1. Firebase console (console.firebase.google.com) -> your track-rush project -> the gear icon ->
+   Project settings -> Service accounts -> Generate new private key -> Generate key.
+   A .json file downloads. It is a password for your database: never share it or put it on GitHub.
+2. Vercel -> the Track Rush project -> Settings -> Environment Variables.
+   Name:  FIREBASE_SERVICE_ACCOUNT
+   Value: open the .json file in Notepad, select everything, copy, paste.
+   Tick Production (and Preview), then Save.
+3. Vercel -> Deployments -> the newest one -> the three dots -> Redeploy. (A new key only reaches the
+   server with a new deployment.)
+4. Open https://track--rush.vercel.app/api/rush?op=check
+   It must say "The server key works." If not, check step 2 and redeploy again.
+5. Only now paste the new database rules (next section). From then on browsers can only read; every
+   change goes through the server.
+6. After a few minutes, delete the downloaded .json file from your computer (Vercel keeps its copy).
+
+If the game code changes physics or tracks: run  node build-rush-server.mjs  so the server's copy
+matches (npm test fails until you do).
 
 
 LEADERBOARD (Firebase)
@@ -36,9 +63,10 @@ newest game, and older copies of the game cannot save times under them.
 Player tracks (Community → Player tracks) are saved in the 'tracks' collection. Players cannot change or
 delete a published track. To remove a bad one: Firebase console → Firestore Database → tracks → open the
 track → Delete document.
-What the rules do: refuse impossibly fast times (faster than 60% of a track's best medal), cap
-data sizes, and stop anyone deleting or wiping times. They cannot stop someone overwriting
-another player's entry, because players have no login yet.
+What the rules do: anyone can read the leaderboards, ghosts and tracks, and nobody can write
+from a browser. All changes go through the online server above, so paste these rules only after
+step 4 of ONLINE SERVER works. (Before that, the game keeps writing directly, as it did before.)
+A player can delete their own online data in Settings -> Privacy.
 
 
 RANKED AND THE TRACK STUDIO

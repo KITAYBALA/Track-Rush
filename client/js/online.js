@@ -43,7 +43,7 @@ function rememberAuthorRun(def, result) {
   const proof = { v: 1, replay: immutableGhostId('author-'), draft, code: def.code, world: def.world,
     racingName: getRacingName(), cond: { time: G.world.cond.time || 'day', weather: G.world.cond.weather || 'clear' },
     ...handlingTag(result), steps: result.steps, car: result.car.slice(), every: GHOST_EVERY * stride, f,
-    splits: result.splits.slice(), splitOrder: result.splitOrder.slice(), finishGate: result.finishGate };
+    splits: result.splits.slice(), splitOrder: result.splitOrder.slice(), finishGate: result.finishGate, drive: result.drive };
   authorRuns.set(authorSlot(), proof);
   store.set(authorSaveKey(), proof);
 }
@@ -142,6 +142,7 @@ const online = (() => {
     try { O.canWrite = await withNetworkTimeout(user.can('data.write')); } catch (e) { O.canWrite = null; }
     O.ready = true;
     watch('scores');
+    serverMode().then(rerender);   // also decides whether the boards mark times from before checking
     if (room) {
       if (getRacingName() || walletReady) room.presence({ racingName: getRacingName() || null, ...tagPresence() }).catch(() => {});
       room.onPeers(ch => { O.lobbyPeers = ch.peers; resolveNames(ch.peers.map(p => p.by).filter(Boolean)); if (G.screen === 'party') renderParty(); if (G.screen === 'modes') refreshModes(); }, () => {});
@@ -175,6 +176,39 @@ const online = (() => {
     return operation;
   }
   const myDoc = () => O.scores.get(O.uid) || { t: {}, likes: {} };
+
+  // ---------------------------------------------------------------- the Track Rush server (api/rush.js)
+  // It checks each leaderboard time by driving the recorded run again, and saves names, likes, tracks and
+  // challenge links. Until its key is set up it answers 'not-configured', and the game writes to the
+  // database directly as before.
+  const RUSH_API = /(^|\.)vercel\.app$/.test(location.hostname) ? new URL('api/rush', location.href).href
+    : 'https://track--rush.vercel.app/api/rush';
+  const server = { state: 'unknown', asking: null };   // 'on' | 'off' | 'unknown' (not reached yet)
+  function serverMode() {
+    if (!O.user || typeof O.user.key !== 'function') return Promise.resolve('off');   // a host without this server
+    if (server.state !== 'unknown') return Promise.resolve(server.state);
+    if (!server.asking) server.asking = withNetworkTimeout(fetch(RUSH_API + '?op=status', { cache: 'no-store' }).then(r => r.json()))
+      .then(s => { server.state = s?.configured ? 'on' : 'off'; return server.state; })
+      .catch(() => 'unknown').finally(() => { server.asking = null; });
+    return server.asking;
+  }
+  async function rush(op, body = {}) {
+    const key = await O.user.key();
+    let r;
+    try {
+      r = await withNetworkTimeout(fetch(RUSH_API, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ op, id: O.uid, key, ...body }) }), 20000);
+    } catch (e) { throw Object.assign(Error('Connect to the internet and try again.'), { code: 'network' }); }
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 503 && data.error === 'not-configured') server.state = 'off';
+    if (!r.ok || !data.ok) throw Object.assign(Error(data.message || 'The server did not answer. Try again.'), { code: data.error || 'network', status: r.status });
+    return data;
+  }
+  // What the server needs to drive a run again.
+  const runForServer = run => ({ handlingVersion: run.handlingVersion ?? HANDLING_VERSION, car: run.car, cond: run.cond,
+    steps: run.steps, drive: run.drive });
+  // Answers that mean the time can never be posted (as opposed to "try again later").
+  const finalRefusal = e => ['unverified', 'closed', 'course', 'run', 'player', 'too-big'].includes(e?.code);
 
   // ---------------------------------------------------------------- scores and ghosts
   // Build each edit from the current player document inside the write, including likes.
@@ -229,7 +263,10 @@ const online = (() => {
     if (!needsUpdate(myDoc()) && !store.get('pendingRacingName', false) &&
       !(tag !== undefined && store.get('pendingNametag', false))) return;
     nameSync = write(async () => {
-      await updatePlayer(mine => {
+      const mode = await serverMode();
+      if (mode === 'unknown') throw Error('Server not reached');
+      if (mode === 'on') await rush('profile', { ...(name ? { name } : {}), ...(tag !== undefined ? { tag: tag || null, color: ink || null } : {}) });
+      else await updatePlayer(mine => {
         if (!needsUpdate(mine)) return null;
         if (tag === undefined) return {doc: mine};
         const doc = {...mine, nametag: tag};
@@ -294,7 +331,9 @@ const online = (() => {
   function queueBest(key, best) {
     if (best.car?.[0] === OWNER_CAR_STYLE) return;
     const waiting = pendingBests.get(key), posted = myDoc().t?.[key];
-    if (posted && posted.s <= best.steps && !waiting && O.synced) { clearPending(key, posted.s); return; }
+    if (posted && posted.s <= best.steps && !waiting && O.synced && (posted.vf || !best.drive)) { clearPending(key, posted.s); return; }
+    // A run with its controls waits on this device until the server has checked it.
+    if (best.drive) store.set('pendingRun.' + key, best);
     if (!waiting || best.steps < waiting.steps) {
       pendingBests.set(key, best);
       const saved = store.get('pendingScore.' + key, null);
@@ -305,6 +344,19 @@ const online = (() => {
     write(async () => {
       const candidate = pendingBests.get(key);
       try {
+        const mode = await serverMode();
+        if (mode === 'unknown') throw Object.assign(Error('Server not reached'), { code: 'network' });
+        if (mode === 'on') {
+          // Older bests have no recorded controls, so they cannot be checked: they stay on this device.
+          if (candidate.drive) {
+            const result = await rush('time', { track: { key, id: candidate.trackId }, run: runForServer(candidate), name: getRacingName() || undefined });
+            if (result.saved && G.overlay === 'board') O.board?.render();
+          }
+          clearPending(key, candidate.steps);
+          if (store.get('pendingRun.' + key, null)?.steps === candidate.steps) store.del('pendingRun.' + key);
+          if (pendingBests.get(key) === candidate) pendingBests.delete(key);
+          return;
+        }
         await updatePlayer(mine => {
           if (mine.t?.[key]?.s <= candidate.steps) return;
           const tag = handlingTag(candidate);
@@ -317,11 +369,13 @@ const online = (() => {
         clearPending(key, candidate.steps);
         if (pendingBests.get(key) === candidate) pendingBests.delete(key);
       } catch (e) {
-        // The database refused this time (the rules allow nothing faster than a track's floor): stop
-        // retrying it in this session instead of failing again and again.
-        if (e && e.code === 'permission-denied') {
+        // The database or the server refused this time for good: stop retrying it instead of failing
+        // again and again. (A network problem keeps it for the next try.)
+        if (e && (e.code === 'permission-denied' || finalRefusal(e))) {
           clearPending(key, candidate.steps);
+          if (store.get('pendingRun.' + key, null)?.steps === candidate.steps) store.del('pendingRun.' + key);
           if (pendingBests.get(key) === candidate) pendingBests.delete(key);
+          if (e.code === 'unverified') toast('This run could not be checked online, so it was not posted. It is saved on this device.', true);
         }
         throw e;
       } finally {
@@ -336,7 +390,8 @@ const online = (() => {
     const key = trackRecordKey(def);
     // Editor-only practice records share the custom key format. Remember gallery eligibility.
     if (def.gallery) store.set('ranked.' + key, true);
-    queueBest(key, best);
+    // A player track's layout is looked up by its ID when the server checks the run.
+    queueBest(key, def.gallery ? { ...best, trackId: def.id } : best);
     if (!O.ready) connect();
   }
   function syncLocalBests() {
@@ -349,11 +404,13 @@ const online = (() => {
         if (daily) keys.add(daily[1]);
         if (entry.startsWith('trackrush3.ranked.')) keys.add(entry.slice('trackrush3.ranked.'.length));
         if (entry.startsWith('trackrush3.pendingScore.')) keys.add(entry.slice('trackrush3.pendingScore.'.length));
+        if (entry.startsWith('trackrush3.pendingRun.')) keys.add(entry.slice('trackrush3.pendingRun.'.length));
       }
     } catch (e) { /* live-session times can still be posted without storage */ }
     for (const key of keys) {
-      const best = store.get('best.' + key, null);
-      if (best?.frames?.length) queueBest(key, best);
+      const waiting = store.get('pendingRun.' + key, null), best = store.get('best.' + key, null);
+      const run = waiting?.drive && (!best || waiting.steps <= best.steps) ? waiting : best;
+      if (run?.frames?.length) queueBest(key, run);
     }
     for (const [key, best] of pendingBests) queueBest(key, best);
   }
@@ -430,17 +487,28 @@ const online = (() => {
   // ---------------------------------------------------------------- Endless Rush distances
   // Stored with the track times under 'e' + date, in whole metres. Further is better.
   const endlessKey = date => 'e' + String(date).replace(/-/g, '');
-  function submitEndless(date, meters, look) {
+  function submitEndless(run) {
+    const { date, meters, car: look } = run;
     if (!Number.isSafeInteger(meters) || meters < 120 || meters > 216000 || look?.[0] === OWNER_CAR_STYLE) return;
     const key = endlessKey(date);
     if (!O.ready) connect();
     const attempt = () => {
       if (!O.ready || !O.synced || O.canWrite === false) return;
-      write(() => updatePlayer(mine => {
+      write(async () => {
+        const mode = await serverMode();
+        if (mode === 'on') {
+          await rush('endless', { run, name: getRacingName() || undefined }).catch(e => {
+            if (e.code === 'unverified') toast('This run could not be checked online, so it was not posted.', true);
+          });
+          return;
+        }
+        if (mode !== 'off') return;
+        return updatePlayer(mine => {
         if (mine.t?.[key]?.s >= meters) return;
         const rec = { s: meters, car: (look || [0, 0, 0]).slice(0, 5), at: Date.now(), hasReplay: false };
         return { doc: Object.assign({}, mine, { t: Object.assign({}, mine.t, { [key]: rec }), lastTrack: key }), key };
-      })).catch(() => {});
+        });
+      }).catch(() => {});
     };
     if (O.ready && O.synced) attempt(); else setTimeout(attempt, 4000);
   }
@@ -465,7 +533,7 @@ const online = (() => {
         return '<div class="brow' + (me ? ' me' : '') + '"><span class="bk">' + (rank || '–') + '</span><span class="bn"' +
           (ink ? ' style="--driver-ink:' + ink + '"' : '') + '>' + esc(nameOf(r.id)) +
           (tagName ? '<small class="board-nametag">' + esc(tagName) + '</small>' : '') + '</span><span class="bc">' +
-          esc(validCarLook(r.car) ? CAR_STYLES[r.car[0]] || '' : '') + '</span><span class="bt">' + esc(Endless.distanceText(r.s)) +
+          esc((validCarLook(r.car) ? CAR_STYLES[r.car[0]] || '' : '') + (server.state === 'on' && !r.vf ? ' · UNVERIFIED' : '')) + '</span><span class="bt">' + esc(Endless.distanceText(r.s)) +
           '</span><span class="board-actions"></span></div>';
       };
       const { first, nav } = pageOf(board, rows.length, own);
@@ -519,7 +587,10 @@ const online = (() => {
         const race = !localRow && available && raceUnlocked(def) ? '<button type="button" class="bgh" aria-label="Race ghost of ' + esc(driver) + '" data-ghost="' + id + '"' + data + '>RACE GHOST</button>' : '';
         // Times set before the December 2026 car redesign stay on the board, marked as old cars.
         const oldCars = (r.handlingVersion ?? 3) < 6;
-        const cls = validCarLook(r.car) ? (CAR_STYLES[r.car[0]] || recordedClass(r).name) + (oldCars ? ' · OLD CARS' : '') : '';
+        // Once the server checks times, entries posted before that are marked.
+        const unchecked = !localRow && server.state === 'on' && !r.vf;
+        const cls = validCarLook(r.car) ? (CAR_STYLES[r.car[0]] || recordedClass(r).name) + (oldCars ? ' · OLD CARS' : '') +
+          (unchecked ? ' · UNVERIFIED' : '') : '';
         return '<div class="brow' + (me ? ' me' : '') + (localRow ? ' board-local' : '') + '"><span class="bk">' +
           (rank || '–') + '</span><span class="bn"' + inkStyle + '>' + esc(driver) + (localRow ? ' · Local best' : '') + badge + '</span><span class="bc">' +
           esc(cls) + '</span><span class="bt">' + (medal >= 0 ? medalDot(medal, 12) : '') + fmt(sec) +
@@ -727,11 +798,15 @@ const online = (() => {
     else if (a === 'copy') openDraft('editor.copy.' + t.id, def);
     else if (a === 'like') {
       if (!O.ready || O.canWrite === false) { toast('View-only: you cannot like tracks', true); return; }
-      write(() => updatePlayer(mine => {
-        const likes = Object.assign({}, mine.likes);
-        if (likes[t.id]) delete likes[t.id]; else likes[t.id] = 1;
-        return { doc: Object.assign({}, mine, { likes }) };
-      }));
+      const liked = !!(myDoc().likes || {})[t.id];
+      write(async () => {
+        if (await serverMode() === 'on') return rush('like', { track: t.id, on: !liked });
+        return updatePlayer(mine => {
+          const likes = Object.assign({}, mine.likes);
+          if (likes[t.id]) delete likes[t.id]; else likes[t.id] = 1;
+          return { doc: Object.assign({}, mine, { likes }) };
+        });
+      }).catch(e => toast(e?.message || 'Could not save your like. Try again.', true));
     }
   }
   function hasAuthor(track) {
@@ -789,11 +864,20 @@ const online = (() => {
       try {
         if (!O.ready) await withNetworkTimeout(Promise.resolve(connect()));
         if (!O.ready || !O.db || O.canWrite === false || !boardPlayerId(O.uid)) throw Error('Connect to the internet to publish.');
-        const { draft, ...ghost } = proof;
-        await withNetworkTimeout(O.db.doc('ghosts/' + O.uid + '/g/' + proof.replay).set(ghost));
-        const id = immutableGhostId('t'), track = { v: 1, name, world: proof.world, code: proof.code, by: O.uid,
-          authorName: getRacingName() || 'Builder', at: Date.now(), author: { replay: proof.replay, steps: proof.steps } };
-        await withNetworkTimeout(O.db.doc('tracks/' + id).set(track));
+        let id, track;
+        const mode = await serverMode();
+        if (mode === 'on') {
+          if (!proof.drive) throw Error('Finish another full test drive, then publish.');
+          const published = await rush('track', { name, world: proof.world, code: proof.code, authorName: getRacingName() || 'Builder',
+            run: runForServer(proof) });
+          ({ id, track } = published);
+        } else if (mode === 'off') {
+          const { draft, drive, ...ghost } = proof;
+          await withNetworkTimeout(O.db.doc('ghosts/' + O.uid + '/g/' + proof.replay).set(ghost));
+          id = immutableGhostId('t'); track = { v: 1, name, world: proof.world, code: proof.code, by: O.uid,
+            authorName: getRacingName() || 'Builder', at: Date.now(), author: { replay: proof.replay, steps: proof.steps } };
+          await withNetworkTimeout(O.db.doc('tracks/' + id).set(track));
+        } else throw Error('Connect to the internet to publish.');
         trackFeed.list = [{ id, ...track }].concat(trackFeed.list);
         editor.publication = { id }; editor.name = name;
         if (editingDraft() && editor === G.editor) saveEditor();
@@ -808,9 +892,9 @@ const online = (() => {
 
   // Only confirmed, immutable snapshots get a short URL. The embedded link remains available offline.
   const validUid = uid => typeof uid === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(uid);
-  function withNetworkTimeout(work) {
+  function withNetworkTimeout(work, ms = 6500) {
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(Error('Connection timed out')), 6500);
+      const timeout = setTimeout(() => reject(Error('Connection timed out')), ms);
       Promise.resolve(work).then(result => { clearTimeout(timeout); resolve(result); }, e => { clearTimeout(timeout); reject(e); });
     });
   }
@@ -819,6 +903,9 @@ const online = (() => {
     try {
       if (!O.ready) await withNetworkTimeout(connect());
       if (!O.ready || O.canWrite === false || !validUid(O.uid)) return null;
+      const mode = await serverMode();
+      if (mode === 'on') { const saved = await rush('link', { token }); return { uid: saved.uid, id: saved.id }; }
+      if (mode !== 'off') return null;
       const id = immutableGhostId('link-');
       await withNetworkTimeout(O.db.doc('ghosts/' + O.uid + '/g/' + id).set({ v: 1, token }));
       return { uid: O.uid, id };
@@ -1050,8 +1137,25 @@ const online = (() => {
   });
   $('dBoardBtn').classList.remove('hidden');
   setTimeout(() => { if (window.claude?.use || needsSync()) return connect(); }, 0);
+  // Settings → Privacy: remove this player's name, times, ghosts, tracks and likes from the online data,
+  // then carry on as a new player. Progress on this device stays.
+  async function forgetMe() {
+    if (!O.ready) await withNetworkTimeout(Promise.resolve(connect()));
+    if (!O.ready || !O.user) throw Error('Connect to the internet and try again.');
+    if (await serverMode() !== 'on') throw Error('Deleting online data is not available yet. Please try again later.');
+    const result = await write(() => rush('forget'));
+    O.uid = await O.user.renew();
+    for (const key of Object.keys(localStorage)) if (key.startsWith('trackrush3.pendingRun.') || key.startsWith('trackrush3.pendingScore.')) localStorage.removeItem(key);
+    store.set('onlineSyncChecked', false);
+    O.synced = false; pendingBests.clear();
+    watch('scores');
+    return result;
+  }
+  const serverOn = () => server.state === 'on';
+
   return {
     get ready() { return feedState('scores') === 'live'; },
+    forgetMe, serverOn,
     get hasRoom() { return !!O.room && navigator.onLine !== false; },
     get galleryStatus() { return trackFeed.state; }, connect, loadTracks,
     onlineCount: () => new Set(O.lobbyPeers.filter(p => p.kind === 'viewer').map(p => p.by || p.peer)).size,

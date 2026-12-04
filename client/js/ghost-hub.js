@@ -33,7 +33,8 @@ function captureShareableRun(def, result) {
   if (!canShare) { ghostHub.finished = null; return; }
   const cond = G.challenge?.cond || G.world.cond || raceCond(def, G.mode);
   const track = { id: def.recordId || def.id, name: def.name, world: def.world, code: def.code, medals: def.medals || null };
-  ghostHub.finished = { v: 1, track, name: '', run: { ...result, every: GHOST_EVERY }, cond: { ...cond } };
+  const { drive, ...run } = result;   // a shared ghost needs the recorded positions, not the controls
+  ghostHub.finished = { v: 1, track, name: '', run: { ...run, every: GHOST_EVERY }, cond: { ...cond } };
   ghostHub.invite = ''; ghostHub.token = '';
 }
 // A local file, loopback server, or embedded platform cannot supply a public game URL.
