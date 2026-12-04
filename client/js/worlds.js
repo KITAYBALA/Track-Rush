@@ -411,16 +411,18 @@ function pillar(mb, x, top, z, th, gy = GROUND_Y) {
 function post(mb, x, z, y0, y1, s = 0.18, col = COL.dark) { mb.box([x - s, y0, z - s], [x + s, y1, z + s], col); }
 
 function gate(mb, tb, t, kind) {
-  const y = t.y0, f = t.d, r = t.r, hw = W / 2 + 1.15;
+  // The banner hangs between the two posts: its backing board ends inside the posts (no faces share a plane,
+  // so nothing flickers), the painted sign fills the gap between them, and the posts stand a little above it.
+  const y = t.y0, f = t.d, r = t.r, postAt = W / 2 + 0.7, inner = postAt - 0.45;
   for (const s of [-1, 1]) {
-    const c = add(t.c, mul(r, s * (W / 2 + 0.7)));
-    mb.obox([c[0], y + 3.6, c[2]], r, UP, f, 0.45, 3.6, 0.45, COL.gatePost);
+    const c = add(t.c, mul(r, s * postAt));
+    mb.obox([c[0], y + 3.8, c[2]], r, UP, f, 0.45, 3.8, 0.45, COL.gatePost);
     mb.obox([c[0], y + 0.25, c[2]], r, UP, f, 0.75, 0.25, 0.75, COL.dark);
   }
-  mb.obox([t.c[0], y + 6.6, t.c[2]], r, UP, f, hw, 0.8, 0.22, COL.dark);
+  mb.obox([t.c[0], y + 6.6, t.c[2]], r, UP, f, postAt, 0.71, 0.22, COL.dark);
   const uv = uvOf(ATLAS[kind]);
-  tb.sign(add([t.c[0], y + 6.6, t.c[2]], mul(f, -0.24)), mul(f, -1), hw * 2, 1.6, uv);
-  tb.sign(add([t.c[0], y + 6.6, t.c[2]], mul(f, 0.24)), f, hw * 2, 1.6, uv);
+  tb.sign(add([t.c[0], y + 6.6, t.c[2]], mul(f, -0.24)), mul(f, -1), inner * 2, 1.42, uv);
+  tb.sign(add([t.c[0], y + 6.6, t.c[2]], mul(f, 0.24)), f, inner * 2, 1.42, uv);
   const n = 10;
   for (let row = 0; row < 2; row++) for (let k = 0; k < n; k++) {
     const col = kind === 'finish' || kind === 'stage' ? ((row + k) % 2 ? COL.black : COL.white) : (kind === 'cp' ? COL.cp : COL.white);
