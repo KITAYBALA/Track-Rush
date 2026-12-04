@@ -135,6 +135,12 @@ const STAFF_TRACKS = [
     code: 'S F B F LB F B F O F F C LL F LL F RB F F C RR F LL F B F O F C LL F LL F F F E F F' },
   { id: 'st-downtown', name: 'Downtown Dash', world: 'city', medals: [23.65, 24.15, 26.3, 29.45],
     code: 'S F B F F F F F B F LB F C R F RR F B F O F C F F F B F RB F C F F B J G G F F C WR F F E F F' },
+  // Player tracks from the first Community list. recordId keeps their existing leaderboard times;
+  // the medals are the builders' own verified times.
+  { id: 'st-pista-sagrada', recordId: 'c1j3x42p', name: 'Pista Sagrada', by: 'Oki', world: 'desert', medals: [21.95, 23.27, 25.25, 28.54],
+    code: 'S F B M tree tree tree tree tree ad ad U LL R O I RB H R F C B WL F RB B J G G F F RB R L B F RR D U F B E' },
+  { id: 'st-evil-snowlaris', recordId: 'cv6qxru', name: 'Evil Snowlaris', by: 'Turan1545', world: 'snow', medals: [30.35, 32.18, 34.91, 39.46],
+    code: 'S F F F O H RB LL C B R RB D J ^ v G RB D WL C I H B F R R LL E F F' },
 ];
 const MEDAL_NAMES = ['AUTHOR', 'GOLD', 'SILVER', 'BRONZE'];
 const MEDAL_COLS = ['#1fcf7c', '#ffc62e', '#c9d2dc', '#d4864a'];

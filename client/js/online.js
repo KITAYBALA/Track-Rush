@@ -683,7 +683,8 @@ const online = (() => {
       '<div class="tmedal">YOUR BEST ' + (mine ? fmt(mine.steps * DT) : '—') + '</div><div class="gbtns">' + buttons + '</div></div>';
   }
   function renderGallery(el) {
-    const staff = STAFF_TRACKS.map((def, i) => trackCard(def, '<div class="tmedal">STAFF PICK · ' + def.code.split(' ').length + ' PIECES</div>',
+    const staff = STAFF_TRACKS.map((def, i) => trackCard(def, '<div class="tmedal">STAFF PICK · ' + (def.by ? 'BY ' + esc(def.by.toUpperCase()) + ' · ' : '') +
+      def.code.split(' ').filter(t => !DECOS.has(t)).length + ' PIECES</div>',
       '<button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb" data-gact="board">LEADERBOARD</button><button class="tlb" data-gact="copy">EDIT A COPY</button>',
       'data-staff="' + i + '"')).join('');
     const list = galleryList(), state = trackFeed.state;
