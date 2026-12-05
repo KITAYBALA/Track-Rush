@@ -63,10 +63,14 @@ const online = (() => {
     ready: false, db: null, user: null, room: null, uid: null, canWrite: null,
     scores: new Map(), names: Object.create(null), synced: false, queue: Promise.resolve(),
     board: null, party: null, lobbyPeers: [], tagEls: new Map(), sendT: 0,
+    // Your own score document, and the top list of the leaderboard that is open. Hosts that cannot listen
+    // to single documents (legacy) read every player's document instead, as before.
+    mine: null, legacy: false, boardFeed: null,
   };
+  const exists = snap => typeof snap?.exists === 'function' ? snap.exists() : !!snap?.exists;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function nameOf(id, fallback = 'Someone') {
-    if (id === O.uid) return getRacingName() || normalizeRacingName(O.scores.get(id)?.racingName) || 'You';
+    if (id === O.uid) return getRacingName() || normalizeRacingName(myDoc().racingName) || 'You';
     return normalizeRacingName(O.scores.get(id)?.racingName) || O.names[id] || fallback;
   }
   function peerName(peer) {
@@ -93,29 +97,36 @@ const online = (() => {
       if (topic === 'scores') O.synced = false;
       rerender();
     };
+    // After the first answer from the server (not the cache), post what waited on this device.
+    const arrived = () => {
+      if (feed.state !== 'live') { O.synced = false; return; }
+      store.set('onlineSyncChecked', true);
+      if (O.synced) return;
+      O.synced = true;
+      const saved = normalizeRacingName(myDoc().racingName);
+      if (saved && !temporaryRacingName && !store.get('pendingRacingName', false) && saved !== getRacingName()) rememberRacingName(saved);
+      syncLocalBests(); syncRacingName();
+    };
     try {
-      feed.stop = O.db.collection(topic).onSnapshot(snap => {
+      if (O.legacy) feed.stop = O.db.collection(topic).onSnapshot(snap => {
         if (feed.revision !== revision) return;
         clearTimeout(feed.timeout);
         feed.state = snap.metadata?.fromCache ? 'cached' : 'live';
-        const records = new Map(snap.docs.map(d => [d.id, d.data()]));
-        if (topic === 'scores') {
-          O.scores = records;
-          if (feed.state !== 'live') O.synced = false;
-          else if (!O.synced) {
-            O.synced = true;
-            const saved = normalizeRacingName(records.get(O.uid)?.racingName);
-            if (saved && !temporaryRacingName && !store.get('pendingRacingName', false) && saved !== getRacingName()) rememberRacingName(saved);
-            syncLocalBests(); syncRacingName();
-          }
-        }
-        if (feeds.scores.state === 'live') store.set('onlineSyncChecked', true);
-        resolveNames([...records.keys()]); rerender();
+        O.scores = new Map(snap.docs.map(d => [d.id, d.data()]));
+        arrived(); resolveNames([...O.scores.keys()]); rerender();
+      }, fail);
+      // Only your own document. Leaderboards come from the server's top lists (watchBoard).
+      else feed.stop = O.db.doc('scores/' + O.uid).onSnapshot(snap => {
+        if (feed.revision !== revision) return;
+        clearTimeout(feed.timeout);
+        feed.state = snap.metadata?.fromCache ? 'cached' : 'live';
+        O.mine = exists(snap) ? snap.data() : null;
+        arrived(); rerender();
       }, fail);
     } catch (e) { fail(); }
   }
-  function feedMessage(topic) {
-    const state = feedState(topic), name = 'leaderboard times';
+  function stateMessage(state) {
+    const name = 'leaderboard times';
     if (state === 'live') return '';
     if (state === 'offline') return 'You are offline. Reconnect to load ' + name + '.';
     if (state === 'cached') return 'Live ' + name + ' are unavailable. Only cached data is shown.';
@@ -123,10 +134,10 @@ const online = (() => {
     if (state === 'slow') return 'The server has not responded.';
     return 'Loading ' + name + '…';
   }
-  function feedNotice(topic) {
-    const message = feedMessage(topic);
+  function stateNotice(state) {
+    const message = stateMessage(state);
     if (!message) return '';
-    const retry = ['cached', 'slow', 'error', 'offline'].includes(feedState(topic));
+    const retry = ['cached', 'slow', 'error', 'offline'].includes(state);
     return '<div class="bnote" role="status">' + message +
       (retry ? ' <button class="tlb" data-act="retryOnline">RETRY</button>' : '') + '</div>';
   }
@@ -139,9 +150,11 @@ const online = (() => {
     try { uid = await withNetworkTimeout(user.id()); } catch (e) { uid = null; }
     if (!uid) throw Error('Player profile unavailable');
     Object.assign(O, { db, user, room, uid });
+    O.legacy = typeof db.doc?.('scores/' + uid)?.onSnapshot !== 'function';
     try { O.canWrite = await withNetworkTimeout(user.can('data.write')); } catch (e) { O.canWrite = null; }
     O.ready = true;
     watch('scores');
+    if (O.boardFeed && !O.boardFeed.stop) { const f = O.boardFeed; O.boardFeed = null; watchBoard(f.key, f.endless, f.trackId); }
     serverMode().then(rerender);   // also decides whether the boards mark times from before checking
     if (room) {
       if (getRacingName() || walletReady) room.presence({ racingName: getRacingName() || null, ...tagPresence() }).catch(() => {});
@@ -175,7 +188,7 @@ const online = (() => {
     });
     return operation;
   }
-  const myDoc = () => O.scores.get(O.uid) || { t: {}, likes: {} };
+  const myDoc = () => (O.legacy ? O.scores.get(O.uid) : O.mine) || { t: {}, likes: {} };
 
   // ---------------------------------------------------------------- the Track Rush server (api/rush.js)
   // It checks each leaderboard time by driving the recorded run again, and saves names, likes, tracks and
@@ -420,13 +433,86 @@ const online = (() => {
     const def = TRACKS.find(d => (d.recordId || d.id) === key);
     return def && def.medals ? Math.floor(0.6 * def.medals[0] * 120) : 120;
   }
-  function boardRows(key) {
-    const rows = [], floor = minBoardSteps(key);
+  // One leaderboard row: { id, s, car, at, handlingVersion, hasReplay, vf, name, nametag, nametagColor }.
+  const byTime = endless => endless ? (a, b) => b.s - a.s : (a, b) => a.s - b.s;
+  function readTop(data, endless) {
+    const top = Array.isArray(data?.top) ? data.top : [];
+    return top.filter(r => r && boardPlayerId(r.id) && Number.isSafeInteger(r.s) && r.s > 0 && (!endless || (r.s >= 120 && r.s <= 216000)))
+      .map(r => ({ ...r, name: normalizeRacingName(r.name) })).sort(byTime(endless));
+  }
+  // Hosts without the top lists: every player's document.
+  function legacyRows(key, endless) {
+    const rows = [], floor = endless ? 120 : minBoardSteps(key);
     for (const [id, doc] of O.scores) {
       const rec = doc.t?.[key];
-      if (Number.isSafeInteger(rec?.s) && rec.s >= floor && rec.car?.[0] !== OWNER_CAR_STYLE) rows.push({ ...rec, id });
+      if (!Number.isSafeInteger(rec?.s) || rec.s < floor || (endless && rec.s > 216000) || rec.car?.[0] === OWNER_CAR_STYLE) continue;
+      rows.push({ ...rec, id, name: normalizeRacingName(doc.racingName) || O.names[id] || '', nametag: doc.nametag, nametagColor: doc.nametagColor });
     }
-    return rows.sort((a, b) => a.s - b.s);
+    return rows.sort(byTime(endless));
+  }
+  function boardRows(key, endless = false) {
+    if (O.legacy) return legacyRows(key, endless);
+    return O.boardFeed?.key === key ? O.boardFeed.rows : [];
+  }
+  const rowName = r => r.id === O.uid ? nameOf(O.uid) : r.name || O.names[r.id] || 'Someone';
+  // The open leaderboard listens to its top list, boards/{key}, which the server keeps:
+  // one read when it opens, then one read per change.
+  function watchBoard(key, endless, trackId = '') {
+    if (O.legacy) return;
+    if (O.boardFeed?.key === key && O.boardFeed.stop && O.boardFeed.state !== 'error') return;
+    stopBoard();
+    const feed = O.boardFeed = { key, endless, trackId, state: 'loading', rows: [], stop: null, asked: false };
+    if (!O.ready) return;   // init() starts it
+    feed.timeout = setTimeout(() => {
+      if (O.boardFeed === feed && feed.state === 'loading') { feed.state = 'slow'; rerender(); }
+    }, 8500);
+    const failed = () => {
+      if (O.boardFeed !== feed) return;
+      clearTimeout(feed.timeout); feed.state = 'error'; rerender();
+    };
+    try {
+      feed.stop = O.db.doc('boards/' + key).onSnapshot(snap => {
+        if (O.boardFeed !== feed) return;
+        const cached = !!snap.metadata?.fromCache;
+        if (exists(snap)) { clearTimeout(feed.timeout); feed.rows = readTop(snap.data(), endless); feed.state = cached ? 'cached' : 'live'; }
+        else if (!cached) askForBoard(feed);   // nobody has opened this board yet: the server makes it
+        rerender();
+      }, failed);
+    } catch (e) { failed(); }
+  }
+  async function askForBoard(feed) {
+    if (feed.asked) return;
+    feed.asked = true;
+    try {
+      const top = await fetchTop(feed.key, feed.trackId);
+      if (O.boardFeed !== feed || feed.state === 'live') return;
+      clearTimeout(feed.timeout); feed.rows = readTop({ top }, feed.endless); feed.state = 'live'; rerender();
+    } catch (e) {
+      if (O.boardFeed === feed && feed.state !== 'live') { clearTimeout(feed.timeout); feed.state = 'error'; rerender(); }
+    }
+  }
+  async function fetchTop(key, trackId) {
+    const r = await withNetworkTimeout(fetch(RUSH_API + '?op=board&key=' + encodeURIComponent(key) +
+      (trackId ? '&track=' + encodeURIComponent(trackId) : ''), { cache: 'no-store' }), 20000);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok || !Array.isArray(data.top)) throw Error(data.message || 'Leaderboard unavailable');
+    return data.top;
+  }
+  // A top list read once (Knockout rivals, staff track records).
+  async function readBoardOnce(key, endless, trackId = '') {
+    if (O.legacy) return legacyRows(key, endless);
+    const snap = await withNetworkTimeout(O.db.doc('boards/' + key).get());
+    return readTop(exists(snap) ? snap.data() : { top: await fetchTop(key, trackId) }, endless);
+  }
+  function stopBoard() {
+    const feed = O.boardFeed;
+    if (!feed) return;
+    clearTimeout(feed.timeout); feed.stop?.(); O.boardFeed = null;
+  }
+  function boardState() {
+    if (navigator.onLine === false) return 'offline';
+    if (O.legacy) return feedState('scores');
+    return O.boardFeed?.state || 'loading';
   }
   function boardPlayerId(uid) {
     // Host profile IDs can include punctuation. A leaderboard ID must still be one document segment.
@@ -466,11 +552,12 @@ const online = (() => {
   // Knockout: up to `want` recorded leaderboard runs on this track, closest to `around` steps (your best) first.
   async function knockoutRivals(def, want, around) {
     connect();
-    const t0 = Date.now();
-    while (['loading', 'idle'].includes(feedState('scores')) && Date.now() - t0 < 2500) await new Promise(r => setTimeout(r, 150));
-    if (!O.db || feedState('scores') !== 'live') return [];
+    const t0 = Date.now(), waiting = () => O.legacy ? ['loading', 'idle'].includes(feedState('scores')) : !O.ready;
+    while (waiting() && Date.now() - t0 < 2500) await new Promise(r => setTimeout(r, 150));
+    if (!O.db || !O.ready || (O.legacy && feedState('scores') !== 'live')) return [];
     const key = trackRecordKey(def);
-    let rows = boardRows(key).filter(r => r.id !== O.uid && r.hasReplay !== false && boardPlayerId(r.id));
+    let rows = (await readBoardOnce(key, false, def.gallery ? def.id : '').catch(() => []))
+      .filter(r => r.id !== O.uid && r.hasReplay !== false && boardPlayerId(r.id));
     if (around) rows.sort((a, b) => Math.abs(a.s - around * 1.04) - Math.abs(b.s - around * 1.04));
     else if (rows.length > want) rows = Array.from({ length: want }, (_, i) => rows[Math.floor(i * (rows.length - 1) / Math.max(1, want - 1))]);
     const picked = await Promise.all(rows.slice(0, want).map(async r => {
@@ -479,7 +566,7 @@ const online = (() => {
         const exists = typeof snap?.exists === 'function' ? snap.exists() : snap?.exists, data = exists && snap.data();
         if (!data || !matchesTime(r, data)) return null;
         const run = readBoardRun(data, false);
-        return run ? { name: nameOf(r.id), run, real: true } : null;
+        return run ? { name: rowName(r), run, real: true } : null;
       } catch (e) { return null; }
     }));
     return picked.filter(Boolean);
@@ -512,26 +599,19 @@ const online = (() => {
     };
     if (O.ready && O.synced) attempt(); else setTimeout(attempt, 4000);
   }
-  function endlessRows(key) {
-    const rows = [];
-    for (const [id, doc] of O.scores) {
-      const rec = doc.t?.[key];
-      if (Number.isSafeInteger(rec?.s) && rec.s >= 120 && rec.s <= 216000) rows.push({ ...rec, id });
-    }
-    return rows.sort((a, b) => b.s - a.s);
-  }
   function openEndlessBoard(date, trigger = document.activeElement) {
     const key = endlessKey(date), el = $('board');
     const board = O.board = { endless: true, trigger, status: '', pending: null, missing: new Map(), render, page: 0 };
+    watchBoard(key, true);
     function render() {
-      const rows = endlessRows(key), own = rows.findIndex(r => r.id === O.uid);
+      const rows = boardRows(key, true), own = rows.findIndex(r => r.id === O.uid);
       board.ownRank = own;
       const mine = store.get('endless.best.' + date, 0);
       const row = (r, rank) => {
-        const me = r.id === O.uid, tagName = tagNames.get(me && walletReady ? equippedTag() : O.scores.get(r.id)?.nametag);
-        const ink = RushCollection.colorFor(me && walletReady ? equippedColor() : O.scores.get(r.id)?.nametagColor);
+        const me = r.id === O.uid, tagName = tagNames.get(me && walletReady ? equippedTag() : r.nametag);
+        const ink = RushCollection.colorFor(me && walletReady ? equippedColor() : r.nametagColor);
         return '<div class="brow' + (me ? ' me' : '') + '"><span class="bk">' + (rank || '–') + '</span><span class="bn"' +
-          (ink ? ' style="--driver-ink:' + ink + '"' : '') + '>' + esc(nameOf(r.id)) +
+          (ink ? ' style="--driver-ink:' + ink + '"' : '') + '>' + esc(rowName(r)) +
           (tagName ? '<small class="board-nametag">' + esc(tagName) + '</small>' : '') + '</span><span class="bc">' +
           esc((validCarLook(r.car) ? CAR_STYLES[r.car[0]] || '' : '') + (server.state === 'on' && !r.vf ? ' · UNVERIFIED' : '')) + '</span><span class="bt">' + esc(Endless.distanceText(r.s)) +
           '</span><span class="board-actions"></span></div>';
@@ -539,12 +619,15 @@ const online = (() => {
       const { first, nav } = pageOf(board, rows.length, own);
       const entries = rows.slice(first, first + BOARD_PAGE).map((r, i) => row(r, first + i + 1));
       if (own >= 0 && (own < first || own >= first + BOARD_PAGE)) entries.push(row(rows[own], own + 1));
-      if (own < 0 && mine) entries.push('<div class="brow me board-local"><span class="bk">–</span><span class="bn">' + esc(getRacingName() || 'You') +
+      // Top lists hold 100 drivers. A posted distance below them still shows, ranked 100+.
+      const posted = myDoc().t?.[key];
+      if (own < 0 && rows.length >= 100 && Number.isSafeInteger(posted?.s)) entries.push(row({ ...posted, id: O.uid }, '100+'));
+      else if (own < 0 && mine) entries.push('<div class="brow me board-local"><span class="bk">–</span><span class="bn">' + esc(getRacingName() || 'You') +
         ' · Not posted yet</span><span class="bc"></span><span class="bt">' + esc(Endless.distanceText(mine)) + '</span><span class="board-actions"></span></div>');
       el.innerHTML = '<section class="leaderboard-dialog" role="dialog" aria-modal="true" aria-labelledby="boardTitle">' +
         '<h2 class="ptitle" id="boardTitle" tabindex="-1">LEADERBOARD</h2><div class="bpanel leaderboard-panel"><div class="btitle">ENDLESS RUSH · TODAY</div>' +
-        feedNotice('scores') + (entries.length ? '<div class="brows">' + entries.join('') + '</div>' : '') + nav +
-        (!rows.length && feedState('scores') === 'live' ? '<div class="bnote">Nobody has posted a distance today. Be the first!</div>' : '') +
+        stateNotice(boardState()) + (entries.length ? '<div class="brows">' + entries.join('') + '</div>' : '') + nav +
+        (!rows.length && boardState() === 'live' ? '<div class="bnote">Nobody has posted a distance today. Be the first!</div>' : '') +
         '</div><div class="finbtns"><button class="bigbtn" data-act="boardClose"><span class="un">CLOSE</span></button></div></section>';
     }
     board.render(); showOverlay('board');
@@ -563,6 +646,7 @@ const online = (() => {
   function openBoard(def, trigger = document.activeElement) {
     const key = trackRecordKey(def), el = $('board');
     const board = O.board = { def, trigger, status: '', pending: null, missing: new Map(), render, page: 0 };
+    watchBoard(key, false, def.gallery ? def.id : '');
     function render() {
       const prev = document.activeElement?.closest?.('#board') ? document.activeElement : null;
       const scroll = el.querySelector('.brows')?.scrollTop || 0;
@@ -572,10 +656,10 @@ const online = (() => {
       board.ownRank = own;
       function row(r, rank, localRow = false) {
         const me = localRow || r.id === O.uid, id = localRow ? '' : esc(r.id), fromDevice = localRow || (me && same && local?.frames?.length);
-        const driver = localRow ? getRacingName() || 'You' : nameOf(r.id);
-        const tagId = me && walletReady ? equippedTag() : O.scores.get(r.id)?.nametag;
+        const driver = localRow ? getRacingName() || 'You' : rowName(r);
+        const tagId = me && walletReady ? equippedTag() : r.nametag;
         const tagName = tagNames.get(tagId);
-        const ink = RushCollection.colorFor(me && walletReady ? equippedColor() : O.scores.get(r.id)?.nametagColor);
+        const ink = RushCollection.colorFor(me && walletReady ? equippedColor() : r.nametagColor);
         const inkStyle = ink ? ' style="--driver-ink:' + ink + '"' : '';
         const badge = tagName ? '<small class="board-nametag">' + esc(tagName) + '</small>' : '';
         const sec = r.s * DT, medal = medalIndex(def, sec);
@@ -592,19 +676,21 @@ const online = (() => {
         const cls = validCarLook(r.car) ? (CAR_STYLES[r.car[0]] || recordedClass(r).name) + (oldCars ? ' · OLD CARS' : '') +
           (unchecked ? ' · UNVERIFIED' : '') : '';
         return '<div class="brow' + (me ? ' me' : '') + (localRow ? ' board-local' : '') + '"><span class="bk">' +
-          (rank || '–') + '</span><span class="bn"' + inkStyle + '>' + esc(driver) + (localRow ? ' · Local best' : '') + badge + '</span><span class="bc">' +
+          (rank || '–') + '</span><span class="bn"' + inkStyle + '>' + esc(driver) + (localRow && !rank ? ' · Local best' : '') + badge + '</span><span class="bc">' +
           esc(cls) + '</span><span class="bt">' + (medal >= 0 ? medalDot(medal, 12) : '') + fmt(sec) +
           '</span><span class="board-actions">' + (watch + race || 'Time only') + '</span></div>';
       }
       const { first, nav } = pageOf(board, rows.length, own);
       const entries = rows.slice(first, first + BOARD_PAGE).map((r, i) => row(r, first + i + 1));
       if (own >= 0 && (own < first || own >= first + BOARD_PAGE)) entries.push(row(rows[own], own + 1));
-      if (local && !same) entries.push(row({ ...handlingTag(local), s: local.steps, car: local.car }, null, true));
+      // Top lists hold 100 drivers: your posted time below them is ranked 100+.
+      const outside = own < 0 && rows.length >= 100 && local && myDoc().t?.[key]?.s === local.steps;
+      if (local && !same) entries.push(row({ ...handlingTag(local), s: local.steps, car: local.car }, outside ? '100+' : null, true));
       el.innerHTML = '<section class="leaderboard-dialog" role="dialog" aria-modal="true" aria-labelledby="boardTitle">' +
         '<h2 class="ptitle" id="boardTitle" tabindex="-1">LEADERBOARD</h2><div class="bpanel leaderboard-panel"><div class="btitle">' +
-        esc(def.name.toUpperCase()) + ' · ALL-TIME</div>' + feedNotice('scores') +
+        esc(def.name.toUpperCase()) + ' · ALL-TIME</div>' + stateNotice(boardState()) +
         (entries.length ? '<div class="brows">' + entries.join('') + '</div>' : '') + nav +
-        (!rows.length && feedState('scores') === 'live' ? '<div class="bnote">No ranked times yet.</div>' : '') +
+        (!rows.length && boardState() === 'live' ? '<div class="bnote">No ranked times yet.</div>' : '') +
         (O.canWrite === false ? '<div class="bnote">You have read-only access to this leaderboard.</div>' : '') +
         '<div id="boardWatchStatus" role="status" aria-live="polite">' + esc(board.status) + '</div></div>' +
         '<div class="finbtns"><button class="bigbtn" data-act="boardClose"><span class="un">CLOSE</span></button></div></section>';
@@ -647,7 +733,7 @@ const online = (() => {
     const watching = action.watch !== undefined, uid = watching ? action.watch : action.ghost;
     if (!watching && !raceUnlocked(def)) return;
     const localRow = action.local === 'true', mine = bestFor(def);
-    const displayed = !localRow ? O.scores.get(uid)?.t?.[key] : null;
+    const displayed = !localRow ? boardRows(key).find(r => r.id === uid) : null;
     const score = displayed && { ...displayed, car: Array.isArray(displayed.car) ? displayed.car.slice(0, 6) : displayed.car };
     const pending = board.pending;
     if (pending && pending.uid === uid && pending.watching === watching && pending.steps === Number(action.steps)) return;
@@ -670,7 +756,7 @@ const online = (() => {
         catch (e) { throw Error('Could not load this recording. Try again.'); }
         if (!current()) return;
         if (navigator.onLine === false) throw Error('Reconnect to load this recording.');
-        const latest = O.scores.get(uid)?.t?.[key];
+        const latest = boardRows(key).find(r => r.id === uid);
         if (!matchesTime(score, latest) || score.at !== latest.at) throw Error('This time changed. Select the current entry.');
         const exists = typeof snap?.exists === 'function' ? snap.exists() : snap?.exists;
         const data = exists && snap.data();
@@ -686,7 +772,7 @@ const online = (() => {
         run = readBoardRun(data, false);
       }
       if (!run) throw Error('A complete recording is unavailable for this time.');
-      const driver = localRow ? getRacingName() || 'You' : nameOf(uid);
+      const driver = localRow ? getRacingName() || 'You' : score ? rowName(score) : 'Someone';
       if (watching) {
         const opened = startBoardReplay(def, run, driver, () => {
           openBoard(def, board.trigger);
@@ -709,7 +795,7 @@ const online = (() => {
   // ---------------------------------------------------------------- Community: Staff tracks and player tracks
   // Player tracks live in the Firebase 'tracks' collection, so they work on every host (CrazyGames too).
   // A track cannot be changed or deleted after publishing; publishing again makes a new track.
-  const trackFeed = { state: 'idle', list: [], at: 0 };
+  const trackFeed = { state: 'idle', list: [], at: 0, staff: {}, published: [] };
   const PLAYER_WORLDS = ['valley', 'desert', 'snow', 'city'];
   function validTrack(t) {
     if (!t || t.v !== 1 || typeof t.id !== 'string' || typeof t.code !== 'string' || t.code.length > 6000 || !PLAYER_WORLDS.includes(t.world) ||
@@ -727,18 +813,57 @@ const online = (() => {
     trackFeed.state = 'loading'; redrawGallery();
     try {
       if (!O.ready) await withNetworkTimeout(Promise.resolve(connect()));
-      if (!O.db || typeof O.db.recent !== 'function') throw Error('Track list unavailable');
-      const docs = await withNetworkTimeout(O.db.recent('tracks', 80));
-      trackFeed.list = docs.filter(validTrack); trackFeed.state = 'live'; trackFeed.at = Date.now();
+      if (!O.db) throw Error('Track list unavailable');
+      let tracks;
+      if (O.legacy) {
+        if (typeof O.db.recent !== 'function') throw Error('Track list unavailable');
+        tracks = await withNetworkTimeout(O.db.recent('tracks', 80));
+      } else {
+        // One document holds the newest player tracks with their likes and records. The server keeps it.
+        const snap = await withNetworkTimeout(O.db.doc('boards/_gallery').get());
+        const list = (exists(snap) && snap.data().tracks) || await fetchGallery();
+        tracks = Object.entries(list).map(([id, t]) => ({ ...t, id }));
+        loadStaffRecords();
+      }
+      for (const t of trackFeed.published) if (!tracks.some(x => x.id === t.id)) tracks.unshift(t);
+      trackFeed.list = tracks.filter(validTrack); trackFeed.state = 'live'; trackFeed.at = Date.now();
     } catch (e) { trackFeed.state = trackFeed.list.length ? 'cached' : 'error'; }
     redrawGallery();
   }
+  async function fetchGallery() {
+    const r = await withNetworkTimeout(fetch(RUSH_API + '?op=gallery', { cache: 'no-store' }), 25000);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok || !data.tracks || typeof data.tracks !== 'object') throw Error(data.message || 'Track list unavailable');
+    return data.tracks;
+  }
+  // Staff tracks are built in, so their records come from their own top lists (one read each).
+  function loadStaffRecords() {
+    for (const def of STAFF_TRACKS) {
+      const key = trackRecordKey(def);
+      readBoardOnce(key, false).then(rows => {
+        trackFeed.staff[key] = rows[0] ? { s: rows[0].s, id: rows[0].id, name: rows[0].name } : null;
+        redrawGallery();
+      }).catch(() => {});
+    }
+  }
+  function legacyLikes(tid) {
+    let likes = 0;
+    for (const score of O.scores.values()) if (score.likes?.[tid]) likes++;
+    return likes;
+  }
   function galleryList() {
-    return trackFeed.list.map(t => {
-      let likes = 0;
-      for (const score of O.scores.values()) if (score.likes?.[t.id]) likes++;
-      return {...t, likes};
-    }).sort((a, b) => b.likes - a.likes || b.at - a.at);
+    return trackFeed.list.map(t => ({ ...t, likes: O.legacy ? legacyLikes(t.id) : Math.max(0, Number(t.likes) || 0) }))
+      .sort((a, b) => b.likes - a.likes || b.at - a.at);
+  }
+  // The fastest time on a track card: from the track list (player tracks), the staff top lists, or on
+  // legacy hosts from every player's document.
+  function recordFor(def, track) {
+    if (O.legacy) {
+      const top = legacyRows(trackRecordKey(def), false)[0];
+      return top ? { s: top.s, id: top.id, name: top.name } : null;
+    }
+    const r = track ? track.record : trackFeed.staff[trackRecordKey(def)];
+    return r && Number.isSafeInteger(r.s) && r.s > 0 ? r : null;
   }
   // Medal times come from the author's verified run.
   function galleryDef(t) {
@@ -746,18 +871,18 @@ const online = (() => {
     return { id: t.id, custom: true, gallery: true, name: String(t.name || 'Track').slice(0, 32), world: t.world, code: t.code,
       medals: [r(a), r(a * 1.06), r(a * 1.16), r(a * 1.32)] };
   }
-  function trackCard(def, extra, buttons, key) {
-    const rows = boardRows(trackRecordKey(def)), mine = bestFor(def);
+  function trackCard(def, extra, buttons, key, record) {
+    const mine = bestFor(def), holder = record && (record.id === O.uid ? nameOf(O.uid) : normalizeRacingName(record.name) || 'Someone');
     return '<div class="tcard gcard" ' + key + '><div class="tnum" style="font-size:16px;line-height:18px">' + esc(THEMES[def.world].name) + '</div>' +
       '<div class="tname">' + esc(def.name) + '</div>' + extra +
-      '<div class="tmedal" style="margin-top:6px">🏁 RECORD ' + (rows[0] ? fmt(rows[0].s * DT) + ' · ' + esc(nameOf(rows[0].id)) : '—') + '</div>' +
+      '<div class="tmedal" style="margin-top:6px">🏁 RECORD ' + (record ? fmt(record.s * DT) + ' · ' + esc(holder) : '—') + '</div>' +
       '<div class="tmedal">YOUR BEST ' + (mine ? fmt(mine.steps * DT) : '—') + '</div><div class="gbtns">' + buttons + '</div></div>';
   }
   function renderGallery(el) {
     const staff = STAFF_TRACKS.map((def, i) => trackCard(def, '<div class="tmedal">STAFF PICK · ' + (def.by ? 'BY ' + esc(def.by.toUpperCase()) + ' · ' : '') +
       def.code.split(' ').filter(t => !DECOS.has(t)).length + ' PIECES</div>',
       '<button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb" data-gact="board">LEADERBOARD</button><button class="tlb" data-gact="copy">EDIT A COPY</button>',
-      'data-staff="' + i + '"')).join('');
+      'data-staff="' + i + '"', recordFor(def))).join('');
     const list = galleryList(), state = trackFeed.state;
     const notice = ['error', 'cached'].includes(state) ? '<div class="bnote" role="status">' +
       (list.length ? 'Showing the last track list.' : 'Could not load player tracks.') + ' <button class="tlb" data-act="studioRetryTracks">RETRY</button></div>' :
@@ -768,7 +893,7 @@ const online = (() => {
         '<div class="tmedal">AUTHOR ' + fmt(t.author.steps * DT) + '</div>',
         '<button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb' + (liked ? ' on' : '') + '" data-gact="like"' + (!O.ready || O.canWrite === false ? ' disabled' : '') + '>❤ ' + t.likes + '</button>' +
         '<button class="tlb" data-gact="author">RACE AUTHOR</button><button class="tlb" data-gact="board">LEADERBOARD</button><button class="tlb" data-gact="copy">EDIT A COPY</button>',
-        'data-g="' + esc(t.id) + '"');
+        'data-g="' + esc(t.id) + '"', recordFor(def, t));
     }).join('');
     el.innerHTML = '<h3 class="community-head">STAFF TRACKS</h3><div class="gscroll">' + staff + '</div>' +
       '<h3 class="community-head">PLAYER TRACKS</h3>' + notice +
@@ -800,7 +925,12 @@ const online = (() => {
       if (!O.ready || O.canWrite === false) { toast('View-only: you cannot like tracks', true); return; }
       const liked = !!(myDoc().likes || {})[t.id];
       write(async () => {
-        if (await serverMode() === 'on') return rush('like', { track: t.id, on: !liked });
+        if (await serverMode() === 'on') {
+          const result = await rush('like', { track: t.id, on: !liked });
+          const entry = trackFeed.list.find(q => q.id === t.id);
+          if (entry && Number.isSafeInteger(result.likes)) { entry.likes = result.likes; redrawGallery(); }
+          return;
+        }
         return updatePlayer(mine => {
           const likes = Object.assign({}, mine.likes);
           if (likes[t.id]) delete likes[t.id]; else likes[t.id] = 1;
@@ -878,6 +1008,7 @@ const online = (() => {
             authorName: getRacingName() || 'Builder', at: Date.now(), author: { replay: proof.replay, steps: proof.steps } };
           await withNetworkTimeout(O.db.doc('tracks/' + id).set(track));
         } else throw Error('Connect to the internet to publish.');
+        trackFeed.published.push({ id, ...track });
         trackFeed.list = [{ id, ...track }].concat(trackFeed.list);
         editor.publication = { id }; editor.name = name;
         if (editingDraft() && editor === G.editor) saveEditor();
@@ -1063,6 +1194,7 @@ const online = (() => {
   }
   function clearTags() { for (const el of O.tagEls.values()) el.remove(); O.tagEls.clear(); }
   function tick(dt) {
+    if (O.boardFeed && G.overlay !== 'board') stopBoard();   // stop listening once the leaderboard closes
     const P = O.party;
     if (!P) return;
     if (G.screen === 'race' && G.mode === 'party') {
@@ -1098,6 +1230,7 @@ const online = (() => {
     if (O.ready) {
       if (retry) {
         if (feeds.scores.state !== 'live') watch('scores');
+        if (O.boardFeed && O.boardFeed.state !== 'live') { const f = O.boardFeed; O.boardFeed = null; watchBoard(f.key, f.endless, f.trackId); }
         if (O.synced) { syncLocalBests(); syncRacingName(); }
         rerender();
       }
@@ -1129,6 +1262,7 @@ const online = (() => {
     if (O.board?.pending) { O.board.pending = null; O.board.status = 'Reconnect to load this recording.'; }
     O.synced = false;
     for (const feed of Object.values(feeds)) if (feed.state === 'live') feed.state = 'cached';
+    if (O.boardFeed?.state === 'live') O.boardFeed.state = 'cached';
     if (requested) rerender();
   });
   window.addEventListener('online', () => {
@@ -1147,7 +1281,7 @@ const online = (() => {
     O.uid = await O.user.renew();
     for (const key of Object.keys(localStorage)) if (key.startsWith('trackrush3.pendingRun.') || key.startsWith('trackrush3.pendingScore.')) localStorage.removeItem(key);
     store.set('onlineSyncChecked', false);
-    O.synced = false; pendingBests.clear();
+    O.synced = false; O.mine = null; pendingBests.clear();
     watch('scores');
     return result;
   }

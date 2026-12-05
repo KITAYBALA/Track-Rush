@@ -123,6 +123,36 @@ export async function listIds(collection, pageSize = 300) {
   }
   return ids;
 }
+// The first `limit` documents of a top-level collection, ordered by one field (`parts` is its path, for
+// example ['t', 'v1', 's']). Documents without the field are left out. `min`/`max` keep only values in
+// that range; `select` lists the fields to return. Firestore keeps an index for every field by itself,
+// so this needs no setup. Returns [{ id, data }].
+export async function topByField(collection, parts, { descending = false, limit = 100, min, max, select } = {}) {
+  if (testBackend) return testBackend.top(collection, parts, { descending, limit, min, max });
+  const field = { fieldPath: fieldPath(...parts) }, filters = [];
+  if (min !== undefined) filters.push({ fieldFilter: { field, op: 'GREATER_THAN_OR_EQUAL', value: encode(min) } });
+  if (max !== undefined) filters.push({ fieldFilter: { field, op: 'LESS_THAN_OR_EQUAL', value: encode(max) } });
+  const query = { from: [{ collectionId: collection }], orderBy: [{ field, direction: descending ? 'DESCENDING' : 'ASCENDING' }], limit };
+  if (filters.length === 1) query.where = filters[0];
+  else if (filters.length > 1) query.where = { compositeFilter: { op: 'AND', filters } };
+  if (select) query.select = { fields: select.map(p => ({ fieldPath: fieldPath(...p) })) };
+  const { status, data } = await call('POST', base() + ':runQuery', { structuredQuery: query });
+  if (status !== 200) throw Object.assign(new Error('Database read failed'), { status: 502, code: 'database' });
+  return (Array.isArray(data) ? data : []).filter(r => r.document)
+    .map(r => ({ id: r.document.name.split('/').pop(), data: decodeFields(r.document.fields || {}) }));
+}
+// How many documents of a top-level collection have this field equal to a value. Counting costs one
+// read per 1000 matching documents.
+export async function countWhere(collection, parts, value) {
+  if (testBackend) return testBackend.count(collection, parts, value);
+  const { status, data } = await call('POST', base() + ':runAggregationQuery', { structuredAggregationQuery: {
+    structuredQuery: { from: [{ collectionId: collection }],
+      where: { fieldFilter: { field: { fieldPath: fieldPath(...parts) }, op: 'EQUAL', value: encode(value) } } },
+    aggregations: [{ alias: 'n', count: {} }] } });
+  if (status !== 200) throw Object.assign(new Error('Database read failed'), { status: 502, code: 'database' });
+  const n = (Array.isArray(data) ? data : []).find(r => r.result)?.result?.aggregateFields?.n;
+  return n ? Number(n.integerValue ?? 0) : 0;
+}
 // IDs of documents in a top-level collection whose string field equals a value.
 export async function findIds(collection, field, value) {
   if (testBackend) return testBackend.find(collection, field, value);

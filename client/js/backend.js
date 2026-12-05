@@ -153,6 +153,8 @@ function makeBackend(fs) {
         set: data => (path === 'scores/' + me.id ? ensureName() : Promise.resolve())
           .then(() => ref.set(data)),
         get: () => ref.get(),
+        // One document only (your own record, or one leaderboard's top list): one read, then one per change.
+        onSnapshot: (cb, onErr) => ref.onSnapshot({ includeMetadataChanges: true }, cb, onErr || (() => {})),
       };
     },
   };
