@@ -61,9 +61,13 @@
 #garage .swatches, #garage .stickers { gap: 5px; }
 #garage .sw { position: relative; width: 30px; height: 30px; border: 2px solid #607084; border-radius: 3px; }
 #garage .sw.on { border-color: white; box-shadow: inset 0 0 0 1px #171b26, 0 0 0 1px #fff; }
-#garage .sw.on::before { content: '✓'; position: absolute; right: 0; bottom: 0; background: #121924df; color: white; font: bold 10px/12px system-ui; width: 12px; }
+#garage .sw.on::before { content: ''; position: absolute; right: 0; bottom: 0; width: 13px; height: 13px; background: #121924df; }
+#garage .sw.on::after { content: ''; position: absolute; inset: auto 2px 2px auto; width: 9px; height: 9px; background: #fff;
+  -webkit-mask: var(--check-icon) center / contain no-repeat; mask: var(--check-icon) center / contain no-repeat; }
 #garage .sw.lock { opacity: .67; }
-#garage .sw.lock::after { content:'◆'; position:absolute; inset: auto 0 0 auto; padding: 0 3px; background: #121924df; color: white; font: 9px/12px system-ui; }
+#garage .sw.lock::before { content: ''; position: absolute; inset: auto 0 0 auto; width: 13px; height: 13px; background: #121924df; }
+#garage .sw.lock::after { content: ''; position: absolute; inset: auto 2px 2px auto; width: 9px; height: 9px; background: #fff;
+  -webkit-mask: var(--lock-icon) center / contain no-repeat; mask: var(--lock-icon) center / contain no-repeat; }
 #garage .stickers .seg { margin: 0; font-size: 10px; min-height: 30px; }
 #garageStock { display: grid; gap: 5px; margin: 13px 0; }
 #garageStock button { display: grid; grid-template-columns: 27px 1fr auto; align-items: center; gap: 8px; min-height: 37px; padding: 5px 8px; border: 1px solid #344052; background: #212a38; color: #fff; text-align: left; font: 700 15px var(--num); }

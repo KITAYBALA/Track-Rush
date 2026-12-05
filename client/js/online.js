@@ -1107,7 +1107,7 @@ const online = (() => {
     const el = $('party'), P = O.party;
     const lobby = O.lobbyPeers.filter(p => p.kind === 'viewer');
     const online = [...new Map(lobby.filter(p => p.by).map(p => [p.by, p])).values()];
-    let html = '<div class="topbar"><button class="back" data-act="back"><span class="un">← BACK</span></button><h2>PARTY RACE</h2></div><div class="pwrap">';
+    let html = '<div class="topbar"><button class="back" data-act="back"><span class="un"><i class="ic ic-back"></i>BACK</span></button><h2>PARTY RACE</h2></div><div class="pwrap">';
     html += '<div class="ppanel"><div class="glabel">ONLINE NOW · ' + online.length + '</div><div class="plist2">' +
       online.map(p => '<div class="prow">' + '<i class="pdot' + (p.by === O.uid ? ' me' : '') + '"></i>' + esc(peerName(p)) + '</div>').join('') + '</div>' +
       '<div class="bnote">Everyone who has this game open shows up here. Share the game with friends so they can join.</div></div>';
@@ -1128,7 +1128,7 @@ const online = (() => {
         peers.map(p => { const pr = p.presence || {}, st = pr.fin ? 'finished ' + fmt(pr.fin * DT) : pr.rid && P.raceId && pr.rid === P.raceId ? 'racing' : 'ready';
           return '<div class="prow">' + (pr.host ? '<i class="ic ic-crown"></i>' : '') + esc(peerName(p)) + ' · ' + recordedClass(pr).name + '<span class="pst">' + st + '</span></div>'; }).join('') +
         (P.host ? '<div class="glabel" style="margin-top:18px">TRACK</div><select id="pTrack">' + partyTracks().map(t => '<option value="' + esc(t.key) + '"' + (t.key === P.trackKey ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' +
-          '<div class="finbtns" style="justify-content:flex-start;margin-top:12px"><button class="bigbtn" id="pStart"><span class="un">START RACE ▶</span></button><button class="btn2" id="pLeave"><span class="un">LEAVE</span></button></div>'
+          '<div class="finbtns" style="justify-content:flex-start;margin-top:12px"><button class="bigbtn" id="pStart"><span class="un">START RACE<i class="ic ic-play after"></i></span></button><button class="btn2" id="pLeave"><span class="un">LEAVE</span></button></div>'
           : '<div class="bnote">Waiting for the host to start the race…</div><div class="finbtns" style="justify-content:flex-start"><button class="btn2" id="pLeave"><span class="un">LEAVE</span></button></div>') + '</div>';
     }
     el.innerHTML = html + '</div>';
