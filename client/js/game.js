@@ -1090,11 +1090,11 @@ function refreshTracks() {
     const head = '<div class="thead"><div class="ttl"><div class="tnum">' + String(k + 1).padStart(2, '0') + '</div>' +
       (open ? '<button class="tname track-start" aria-label="Race ' + t.name + '">' + t.name.toUpperCase() + '</button>' :
               '<div class="tname">' + t.name.toUpperCase() + '</div>') + '</div>' + trackMap(t.code) + '</div>';
-    if (!open) return '<div class="tcard locked" data-track="' + k + '">' + head +
-      '<div class="tlock"><i class="ic ic-lock"></i><span>' + lockText(k) + '</span></div></div>';
     // medal targets: the ones you have already beaten are lit
     const targets = t.medals.map((s, q) => '<span' + (m >= 0 && q >= m ? ' class="got"' : '') + '>' + medalDot(q, 10) +
       (s < 60 ? fmt(s).slice(2) : fmt(s)) + '</span>').join('');
+    if (!open) return '<div class="tcard locked" data-track="' + k + '">' + head + '<div class="tmedals">' + targets + '</div>' +
+      '<div class="tlock"><i class="ic ic-lock"></i><span>' + lockText(k) + '</span></div></div>';
     return '<div class="tcard" data-track="' + k + '">' + head +
       '<div class="tstat"><div class="tbest"><small>' + (ownerSelected ? 'PRIVATE BEST' : 'YOUR BEST') + '</small>' +
         (displayedBest ? fmt(displayedBest.steps * DT) : '<span class="none">NO TIME YET</span>') + '</div>' +
