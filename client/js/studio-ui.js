@@ -255,6 +255,15 @@ globalThis.StudioUI = (() => {
   window.addEventListener('offline',() => { if (privateView()) lock('Reconnect to verify builder access.'); else setIdentity(null); });
   setInterval(() => { if (privateView() || identity?.role === 'admin' || ownerCarSelected) recheck(); },20000);
   if (ownerCarSelected) refreshOwnerAccess();
+  // There is no owner button in the menus. The owner opens the game once at …/#owner to sign in;
+  // after that the owner role stays with this browser's driver and the Garage finds it by itself.
+  function checkOwnerAddress() {
+    if (window.location.hash !== '#owner') return;
+    history.replaceState(null, '', location.pathname + location.search);
+    enter();
+  }
+  window.addEventListener('hashchange', checkOwnerAddress);
+  checkOwnerAddress();
   return {allowed,isOwner,refreshOwnerAccess,observeSession,role:() => allowed() ? identity.role : 'player',enter,manage,back,clearSecrets,browse,canManage,savePublication,removeTrack,
     tracks:() => tracks, state:() => galleryState, hasMore:() => !!nextCursor,
     ghost:id => request('studio/tracks/' + encodeURIComponent(id) + '/ghost'),

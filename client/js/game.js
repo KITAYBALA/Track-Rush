@@ -1684,7 +1684,6 @@ function act(a, el) {
     case 'challenges': showScreen('challenges'); break;
     case 'garage': showScreen('garage'); break;
     case 'editor': openDraft('editor'); break;
-    case 'ownerSignIn': globalThis.StudioUI?.enter(); break;
     case 'studioManage': globalThis.StudioUI?.manage(); break;
     case 'studioBack': globalThis.StudioUI?.back(); break;
     case 'studioRetryTracks': online.loadTracks(true); break;
