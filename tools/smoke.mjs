@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
+import {createHash, randomBytes} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import local from './local-d1.cjs';
@@ -38,5 +39,26 @@ try {
   assert.ok((await enlist.json()).queue);
   const cancel=await req('/api/ranked/v1/queue',{method:'DELETE',headers});
   assert.equal((await cancel.json()).queue,null);
+  // The owner key: the first driver to enter it becomes the owner. Entering it again from another driver
+  // (a new site or a cleared browser) moves the owner role there. A wrong key changes nothing.
+  const key=randomBytes(32).toString('base64url');
+  const ownerEnv={DB,STUDIO_OWNER_KEY_HASH:createHash('sha256').update(key).digest('hex')};
+  const oreq=(path,options={})=>worker.fetch(new Request(site+path,options),ownerEnv,{waitUntil(){}});
+  const driver=async()=>{
+    const r=await oreq('/api/ranked/v1/session',{method:'POST',headers:{origin:site,'content-type':'application/json'},body:'{}'});
+    return {origin:site,'content-type':'application/json',cookie:r.headers.get('set-cookie').split(';')[0]};
+  };
+  const claim=(h,k)=>oreq('/api/ranked/v1/studio/claim',{method:'POST',headers:h,body:JSON.stringify({key:k})});
+  const role=async h=>(await (await oreq('/api/ranked/v1/studio/me',{headers:h})).json()).role;
+  const first=await driver(), second=await driver();
+  assert.equal((await claim(first,key)).status,200);
+  assert.equal(await role(first),'admin');
+  assert.equal((await claim(second,key.slice(0,42)+(key[42]==='A'?'B':'A'))).status,403);
+  assert.equal(await role(first),'admin');
+  assert.equal(await role(second),'player');
+  assert.equal((await claim(second,key)).status,200);
+  assert.equal(await role(second),'admin');
+  assert.equal(await role(first),'player');
   console.log('Final Worker serves the homepage and '+paths.length+' byte-identical assets; a new player opened Ranked, entered the queue and cancelled on the same origin.');
+  console.log('Owner key: the first driver became owner, a wrong key changed nothing, and the right key moved the owner to a new driver.');
 } finally {DB.close();}

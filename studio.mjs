@@ -135,8 +135,9 @@ async function roleActions(c,p,env,body) {
     let difference=0;
     for (let i=0;i<64;i++) difference|=digest.charCodeAt(i)^fingerprint.charCodeAt(i);
     if (difference) throw forbidden(c);
-    const result=await c.exec(db,'INSERT INTO studio_owner(slot,pid,claimed) VALUES(1,?,?) ON CONFLICT(slot) DO NOTHING',p.id,t);
-    if (!result.meta.changes && p.role!=='admin') throw c.fail(409,'claimed','Studio already has an owner.');
+    // The key is the owner's proof. Entering it moves the owner role to this driver, so the owner can sign in
+    // again after a site move or a cleared browser; the driver that held it before becomes a plain player.
+    await c.exec(db,'INSERT INTO studio_owner(slot,pid,claimed) VALUES(1,?,?) ON CONFLICT(slot) DO UPDATE SET pid=excluded.pid,claimed=excluded.claimed',p.id,t);
     return {...p,role:'admin',ownerCarTuning};
   }
   if (path==='/redeem' && method==='POST') {
