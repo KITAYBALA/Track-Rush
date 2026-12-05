@@ -35,6 +35,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Ready-made top list for each leaderboard, kept up to date by the server.
+    match /boards/{board} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Everything else, including owners/ (each player's key fingerprint, for the server only): no access.
   }
 }
