@@ -1,6 +1,7 @@
-/* Keep the track visible alongside a single, readable timing sheet. */
+/* The finish sheet: the result first, then what to do next. It uses the same look as the rest of the
+   game: dark panels with a coloured edge, hard shadows, italic headings and condensed numbers. */
 #finish {
-  --finish-inset: clamp(10px, 3vw, 36px);
+  --finish-inset: clamp(10px, 3vw, 40px);
   align-items: flex-start;
   justify-content: center;
   overflow: hidden;
@@ -8,120 +9,285 @@
            max(var(--finish-inset), env(safe-area-inset-right))
            max(var(--finish-inset), env(safe-area-inset-bottom))
            max(var(--finish-inset), env(safe-area-inset-left));
-  background: transparent;
+  /* darker behind the sheet, so the text reads well over any sky; the car stays visible on the right */
+  background: linear-gradient(90deg, rgba(6, 9, 16, .5), rgba(6, 9, 16, .18) 42%, rgba(6, 9, 16, 0) 62%);
 }
 
 body:has(#finish:not(.hidden)) #hud { visibility: hidden; }
 
 #finish #finishSheet {
+  position: relative;
   box-sizing: border-box;
-  width: min(100%, 25rem);
+  width: min(100%, 26.5rem);
   max-height: 100%;
   margin: 0;
-  padding: clamp(14px, 2vw, 24px);
+  padding: 0 0 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
   overflow-wrap: anywhere;
-  color: #f8fafc;
-  background: rgba(17, 25, 37, .97);
-  border: 1px solid #485261;
-  border-top: 3px solid var(--orange);
-  border-radius: 6px;
-  box-shadow: 0 5px 24px rgba(9, 13, 20, .28);
-  scrollbar-color: #778497 #1c2634;
+  color: #f4f7fb;
+  background: rgba(12, 17, 28, .95);
+  border-left: 6px solid var(--orange);
+  box-shadow: 10px 10px 0 rgba(0, 0, 0, .3);
+  scrollbar-color: #4d5a6e transparent;
+  animation: finIn .34s cubic-bezier(.2, .9, .25, 1.1) both;
 }
+#finishSheet:focus { outline: none; }
 
+/* ---- header: what kind of result, and who set it */
+#finish .fin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px 10px;
+  background: repeating-linear-gradient(-60deg, rgba(255, 255, 255, .035) 0 9px, transparent 9px 18px), #172033;
+}
 #finishHeading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
-  color: #bdc8d4;
-  font: 700 13px/1.3 system-ui, sans-serif;
-  letter-spacing: .09em;
+  color: #fff;
+  font: italic 15px/1 var(--head);
+  letter-spacing: .14em;
   text-transform: uppercase;
 }
-
-#finish #finTime {
-  margin: 2px 0 7px;
-  font: 700 clamp(44px, 7vw, 72px)/1 var(--num);
-  font-variant-numeric: tabular-nums;
-  text-shadow: none;
+#finishHeading::before {
+  content: '';
+  width: 20px;
+  height: 6px;
+  background: var(--orange);
+  box-shadow: 0 -8px 0 -1px var(--yellow);
+  transform: skewX(-30deg) translateY(4px);
 }
+#finDriverTag { text-align: right; color: #cfd8e4; font: italic 13px/1.15 var(--head); letter-spacing: .06em; text-transform: uppercase; }
+#finDriverTag b { font-weight: inherit; }
+#finDriverTag span { display: block; font-size: 10px; letter-spacing: .16em; opacity: .8; }
 
-#finish #finAward { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; }
+/* ---- the result */
+#finish .fin-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 20px 0;
+}
+#finish #finTime {
+  margin: 0;
+  color: #fff;
+  font: 700 clamp(56px, 8vw, 86px)/.9 var(--num);
+  font-style: italic;
+  letter-spacing: .5px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 4px 4px 0 rgba(0, 0, 0, .35);
+  animation: finTime .42s .06s cubic-bezier(.2, .9, .25, 1.1) both;
+}
+#finEmblem { flex: none; width: 72px; margin: -4px -2px -10px 0; }
+#finEmblem:empty { display: none; }
+#finEmblem svg { display: block; width: 100%; height: auto; transform: rotate(-10deg); animation: finMedal .55s .22s cubic-bezier(.3, 1.6, .5, 1) both; }
+
+#finish #finAward { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 4px 20px 0; }
 #finish #finMedal {
   min-height: 0;
   margin: 0;
-  font: 700 17px/1.35 var(--head);
-  letter-spacing: .015em;
+  color: #fff;
+  font: italic 19px/1.25 var(--head);
+  letter-spacing: .04em;
+  text-transform: uppercase;
   text-shadow: none;
 }
-#finish #finMedal .medal { vertical-align: -.22em; margin: 0 8px 0 2px; }
-#finish #finMedalGap { font: 600 13px/1.4 system-ui, sans-serif; color: #ffda88; font-variant-numeric: tabular-nums; }
-
-#finish #finPB, #finish #finSector, #finish #finUnlock {
-  margin: 7px 0 0;
-  padding: 0;
-  max-width: 100%;
-  color: #cbd5df;
-  background: transparent;
-  font: 500 14px/1.4 system-ui, sans-serif;
-  letter-spacing: normal;
+#finish #finAward.won #finMedal { color: var(--medal); text-shadow: 2px 2px 0 rgba(0, 0, 0, .4); }
+#finish #finMedalGap {
+  color: #9fb0c6;
+  font: 700 17px/1 var(--num);
+  letter-spacing: .03em;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
-  text-align: left;
 }
-#finish #finPB.good { color: #9ce3bf; }
-#finish #finUnlock { color: #ffda88; }
-#finish #finPB:empty, #finish #finSector:empty, #finish #finUnlock:empty, #finish #finMedalGap:empty { display: none; }
+#finish #finMedalGap:empty { display: none; }
 
-#finish .finish-primary {
+/* your time against your best (or a rival): green when it is better */
+#finish #finPB {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 15px 0 10px;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 12px 20px 0;
+  padding: 8px 14px 7px;
+  background: rgba(255, 255, 255, .06);
+  border-left: 4px solid #5d6b82;
+  color: #dfe6ef;
+  font: 600 15px/1.25 var(--num);
+  letter-spacing: normal;
+  text-align: left;
 }
-#finish button {
-  box-sizing: border-box;
+#finish #finPB span { color: #cdd6e2; font: italic 12px/1.25 var(--head); letter-spacing: .1em; text-transform: uppercase; }
+#finish #finPB b, #finish #finPB em {
+  color: #fff;
+  font: 700 21px/1 var(--num);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+#finish #finPB em { margin-left: auto; }
+#finish #finPB.good { background: linear-gradient(90deg, rgba(31, 207, 124, .3), rgba(31, 207, 124, .07)); border-left-color: #1fcf7c; }
+#finish #finPB.good span { color: #fff; }
+#finish #finPB.good em { color: #6ff2b0; }
+#finish #finPB.bad em { color: #ff7d6b; }
+#finish #finPB:empty { display: none; }
+
+/* ---- what to do next */
+#finish .finish-primary { display: flex; gap: 12px; margin: 0; padding: 16px 22px 6px 24px; }
+#finish .finish-primary button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   min-width: 0;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  color: #f8fafc;
-  font: 700 13px/1.25 system-ui, sans-serif;
-  letter-spacing: .015em;
-  overflow-wrap: anywhere;
+  min-height: 50px;
+  padding: 10px 14px 8px;
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  background: #26324d;
+  font: 16px/1 var(--head);
+  letter-spacing: .1em;
+  transform: skewX(-12deg);
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, .32);
+  transition: transform .08s, box-shadow .08s, background .12s;
   touch-action: manipulation;
 }
-#finish .finish-primary button { flex: 1 1 7rem; background: #2a394a; border-color: #728196; }
-#finish #retryBtn { background: #ff793f; border-color: transparent; color: #151a22; }
-#finish .finish-tools {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 6px;
-  margin-top: 10px;
-  padding-top: 3px;
-  border-top: 1px solid #44505f;
-}
-#finish .finish-tools button { padding-inline: 6px; background: transparent; color: #cfdae7; text-align: left; }
+#finish .finish-primary button > * { transform: skewX(12deg); }
+#finish #retryBtn { background: var(--orange); }
 @media (hover: hover) {
-  #finish #retryBtn:hover { background: #ff955f; }
-  #finish #nextBtn:hover, #finish .finish-tools button:hover { background: #39495c; color: white; }
+  #finish .finish-primary button:hover { transform: skewX(-12deg) translate(-2px, -2px); box-shadow: 8px 8px 0 rgba(0, 0, 0, .32); }
+  #finish #retryBtn:hover { background: #ff7034; }
+  #finish #nextBtn:hover { background: #31406a; }
 }
-#finish button:focus-visible { outline: 3px solid #ffe2a1; outline-offset: 1px; }
-#finishSheet:focus { outline: none; }
+#finish .finish-primary button:active { transform: skewX(-12deg) translate(3px, 3px); box-shadow: 3px 3px 0 rgba(0, 0, 0, .32); }
+#finish kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 3px 6px 2px;
+  color: #fff;
+  background: rgba(0, 0, 0, .28);
+  border-radius: 3px;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .3);
+  font: 700 12px/1 var(--num);
+  letter-spacing: .04em;
+  text-align: center;
+}
+#finish kbd[hidden] { display: none; }
+
+/* ---- detail: where time was lost, and what you earned */
+#finish #finSector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 14px 20px 0;
+  padding: 0;
+  color: #dfe6ef;
+  background: transparent;
+  font: 700 16px/1.2 var(--num);
+  letter-spacing: .02em;
+  text-align: left;
+}
+#finish #finSector span { color: #8d9bb0; font: italic 11px/1.2 var(--head); letter-spacing: .12em; text-transform: uppercase; }
+#finish #finSector em { margin-left: auto; color: #ff9a6b; font-style: normal; font-variant-numeric: tabular-nums; }
+#finish #finUnlock {
+  display: grid;
+  gap: 7px;
+  margin: 12px 20px 0;
+  padding: 11px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  background: transparent;
+  text-align: left;
+}
+#finish #finSector:empty, #finish #finUnlock:empty { display: none; }
+#finish .fin-reward {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #cfd8e4;
+  font: italic 13px/1.2 var(--head);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  animation: finRow .3s both;
+}
+#finish .fin-reward:nth-child(2) { animation-delay: .06s; }
+#finish .fin-reward:nth-child(3) { animation-delay: .12s; }
+#finish .fin-reward:nth-child(n+4) { animation-delay: .18s; }
+#finish .fin-reward b {
+  margin-left: auto;
+  color: #fff;
+  font: 700 17px/1 var(--num);
+  font-style: normal;
+  letter-spacing: .02em;
+  text-transform: none;
+}
+#finish .fin-reward i { flex: none; width: 16px; height: 16px; }
+#finish .fin-reward.coins i { border-radius: 50%; background: radial-gradient(circle, #ffd23f 0 50%, #c48d0c 54% 100%); box-shadow: 0 1px 0 rgba(0, 0, 0, .45); }
+#finish .fin-reward.coins b { color: var(--yellow); }
+#finish .fin-reward.track i, #finish .fin-reward.world i { background: var(--blue); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+#finish .fin-reward.world i { background: #1fcf7c; }
+#finish .fin-reward.item i { background: var(--orange); transform: rotate(45deg) scale(.78); }
+#finish .fin-reward.info i { background: #5d6b82; transform: scale(.62); }
+
+#finish .finish-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin: 14px 14px 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+#finish .finish-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 10px 5px;
+  border: 0;
+  border-radius: 0;
+  color: #cfd8e4;
+  background: transparent;
+  font: 13px/1 var(--head);
+  letter-spacing: .1em;
+  touch-action: manipulation;
+}
+#finish .finish-tools #finMenuBtn { margin-left: auto; }
+#finish .finish-tools kbd { background: rgba(255, 255, 255, .08); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .35); }
+@media (hover: hover) { #finish .finish-tools button:hover { color: #fff; background: rgba(255, 255, 255, .07); } }
+#finish button:focus-visible { outline: 3px solid #ffe2a1; outline-offset: 2px; }
+
+@keyframes finIn { from { opacity: 0; transform: translateX(-30px); } }
+@keyframes finTime { from { opacity: 0; transform: translateY(8px) scale(1.06); } }
+@keyframes finMedal { from { opacity: 0; transform: rotate(-40deg) scale(.35); } }
+@keyframes finRow { from { opacity: 0; transform: translateX(-8px); } }
+@media (prefers-reduced-motion: reduce) { #finish, #finish * { animation: none !important; } }
 
 @media (orientation: landscape) and (max-width: 880px) {
-  #finish #finishSheet { width: clamp(min(11rem, 100%), 48vw, 25rem); }
+  #finish #finishSheet { width: clamp(min(12rem, 100%), 50vw, 26.5rem); }
 }
 @media (orientation: portrait) {
-  #finish { justify-content: flex-end; }
-  #finish #finishSheet { max-height: 80%; }
+  #finish { justify-content: flex-end; background: linear-gradient(0deg, rgba(6, 9, 16, .5), rgba(6, 9, 16, 0) 60%); }
+  #finish #finishSheet { width: 100%; max-height: 82%; }
 }
-@media (max-height: 440px) {
+@media (max-height: 460px) {
   #finish { --finish-inset: 8px; }
-  #finish #finishSheet { padding: 11px 13px; }
-  #finish #finTime { margin-bottom: 4px; font-size: 44px; }
-  #finish #finPB, #finish #finSector, #finish #finUnlock { margin-top: 4px; }
-  #finish .finish-primary { margin: 9px 0 4px; }
-  #finish .finish-tools { margin-top: 5px; }
+  #finish .fin-head { padding: 8px 14px 7px; }
+  #finish .fin-result, #finish #finAward { padding-inline: 14px; }
+  #finish #finTime { font-size: 46px; }
+  #finEmblem { width: 50px; margin-bottom: -6px; }
+  #finish #finPB { margin: 8px 14px 0; padding: 5px 10px 4px; }
+  #finish .finish-primary { padding: 10px 16px 4px 18px; }
+  #finish .finish-primary button { min-height: 42px; font-size: 15px; }
+  #finish #finSector, #finish #finUnlock { margin-inline: 14px; margin-top: 8px; }
+  #finish #finUnlock { padding-top: 7px; gap: 5px; }
+  #finish .finish-tools { margin: 8px 8px 4px; padding-top: 4px; }
+  #finish .finish-tools button { min-height: 34px; }
 }

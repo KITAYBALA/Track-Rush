@@ -17,7 +17,12 @@
 #garageTabs button { padding: 9px 3px; min-height: 40px; border: 0; border-bottom: 3px solid transparent; color: #aebdce; background: transparent; text-transform: uppercase; letter-spacing: .7px; font: 700 14px var(--num); }
 #garageTabs button[aria-pressed=true] { border-color: var(--orange); color: #fff; background: #242c37; }
 #garageTabs button:hover, .garage-orbit button:hover, .garage-select button:hover { background: #35445a; color: #fff; }
-.garage-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: clamp(14px, 2vw, 23px); }
+.garage-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: clamp(14px, 2vw, 23px);
+  /* soft shadows at the top and bottom edge when there is more to scroll */
+  background: linear-gradient(#121a27 30%, #121a2700) center top / 100% 36px no-repeat local,
+              linear-gradient(#121a2700, #121a27 70%) center bottom / 100% 36px no-repeat local,
+              radial-gradient(farthest-side at 50% 0, #00000080, #0000) center top / 100% 14px no-repeat scroll,
+              radial-gradient(farthest-side at 50% 100%, #00000080, #0000) center bottom / 100% 14px no-repeat scroll; }
 .garage-meta, .garage-label, #rewardCount, #garageStock small, .garage-orbit span { font: 700 13px var(--num); letter-spacing: 1px; text-transform: uppercase; }
 .garage-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #ffcf58; }
 #garageBodyState { font-size: 11px; color: #ced8e2; }
@@ -41,7 +46,13 @@
 }
 .garage-select button, .garage-orbit button { padding: 0; border: 1px solid #536070; color: #fff; background: #26303e; font: 700 28px/.9 var(--num); height: 38px; }
 #classText, #garagePrice, #garageFeedback { color: #cbd6df; font: 14px/1.42 system-ui,sans-serif; }
-#classText { margin: 11px 0 19px; min-height: 2.84em; }
+#classText { margin: 9px 0 14px; min-height: 2.84em; }
+/* landscape windows: four cars a row, so the car list and its stats fit without scrolling */
+@media (min-aspect-ratio: 1/1) and (min-width: 900px) {
+  #garageLineup { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  #garageLineup button { padding: 5px 3px; }
+  #garage #classStats .cst { margin: 5px 0; }
+}
 #garage #classStats .cst { display: grid; grid-template-columns: minmax(68px,1.8fr) repeat(5,minmax(12px,.57fr)); gap: 4px; margin: 7px 0; }
 #garage #classStats .cst span { width: auto; font: 700 13px var(--num); letter-spacing: .55px; color: #d0dce6; opacity: 1; }
 #garage #classStats .cst i { width: auto; height: 7px; }

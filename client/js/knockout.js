@@ -171,15 +171,15 @@ const Knockout = (() => {
     if (coins) RushEconomy.awardCoins(coins);
     $('finishHeading').textContent = 'Knockout';
     ui.finTime.textContent = ordinal(place) + ' of ' + of;
-    ui.finMedal.textContent = 'KNOCKED OUT AT CHECKPOINT ' + round.passed;
+    finishMedal(-1, 'KNOCKED OUT AT CHECKPOINT ' + round.passed);
     $('finMedalGap').textContent = '';
-    ui.finPB.textContent = 'Be faster at the checkpoints to stay in.'; ui.finPB.className = '';
-    $('finSector').textContent = round.def.name;
-    ui.finUnlock.textContent = coins ? '+' + coins + ' coins' : '';
-    $('retryBtn').firstElementChild.textContent = 'TRY AGAIN · R';
-    ui.nextBtn.classList.remove('hidden'); ui.nextBtn.firstElementChild.textContent = 'NEW ROUND · N';
+    finishCompare('Be faster at the checkpoints to stay in');
+    finishNote('Track', round.def.name);
+    setFinishRewards(coins ? [{ kind: 'coins', text: 'Coins', value: '+' + coins }] : []);
+    setFinishLabel($('retryBtn'), 'TRY AGAIN');
+    ui.nextBtn.classList.remove('hidden'); setFinishLabel(ui.nextBtn, 'NEW ROUND');
     $('shareBtn').classList.add('hidden'); $('ghostShareBtn').classList.add('hidden'); $('finReplayBtn').classList.add('hidden'); $('finBoardBtn').classList.add('hidden');
-    ui.finMenuBtn.firstElementChild.textContent = 'ALL RACES · ESC';
+    setFinishLabel(ui.finMenuBtn, 'ALL RACES');
     setTimeout(() => { if (G.mode === 'knockout' && G.screen === 'race' && round?.youOut && !G.overlay) showOverlay('finish'); }, 1400);
   }
 
@@ -193,11 +193,11 @@ const Knockout = (() => {
     const coins = [40, 25, 15, 10][place - 1] || 5;
     RushEconomy.awardCoins(coins);
     $('finishHeading').textContent = 'Knockout';
-    ui.finMedal.textContent = place === 1 ? 'YOU WON THE KNOCKOUT!' : ordinal(place) + ' OF ' + field.length + ' FINALISTS';
-    ui.finUnlock.textContent = [ui.finUnlock.textContent, '+' + coins + ' coins'].filter(Boolean).join(' · ');
-    $('retryBtn').firstElementChild.textContent = 'TRY AGAIN · R';
-    ui.nextBtn.classList.remove('hidden'); ui.nextBtn.firstElementChild.textContent = 'NEW ROUND · N';
-    ui.finMenuBtn.firstElementChild.textContent = 'ALL RACES · ESC';
+    finishMedal(-1, place === 1 ? 'YOU WON THE KNOCKOUT!' : ordinal(place) + ' OF ' + field.length + ' FINALISTS');
+    addFinishReward({ kind: 'coins', text: 'Knockout prize', value: '+' + coins });
+    setFinishLabel($('retryBtn'), 'TRY AGAIN');
+    ui.nextBtn.classList.remove('hidden'); setFinishLabel(ui.nextBtn, 'NEW ROUND');
+    setFinishLabel(ui.finMenuBtn, 'ALL RACES');
     if (place === 1) sound.cheer(1);
   }
 

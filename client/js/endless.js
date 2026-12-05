@@ -286,18 +286,17 @@ const Endless = (() => {
     sound.thud(1); G.cam.shake = 1; buzz(60);
     $('finishHeading').textContent = 'Distance';
     ui.finTime.textContent = distanceText(meters);
-    ui.finMedal.textContent = 'STAGE ' + run.stageNo + ' · ' + THEMES[run.stage.spec.world].name.toUpperCase();
+    finishMedal(-1, 'STAGE ' + run.stageNo + ' · ' + THEMES[run.stage.spec.world].name.toUpperCase());
     $('finMedalGap').textContent = '';
-    ui.finPB.textContent = meters > dayBest ? (dayBest ? 'NEW BEST TODAY  +' + distanceText(meters - dayBest) : 'FIRST RUN TODAY')
-      : 'BEST TODAY ' + distanceText(dayBest);
-    ui.finPB.className = meters > dayBest ? 'good' : '';
-    $('finSector').textContent = 'All-time best ' + distanceText(Math.max(meters, allBest));
+    if (meters <= dayBest) finishCompare('Best today', distanceText(dayBest), '', false);
+    else finishCompare(dayBest ? 'New best today' : 'First run today', '', dayBest ? '+' + distanceText(meters - dayBest) : '', true);
+    finishNote('All-time best', distanceText(Math.max(meters, allBest)));
     const coins = run.coins || 0;
-    ui.finUnlock.textContent = coins ? '+' + coins + ' coins · ' + run.stagesCleared + ' stage' + (run.stagesCleared === 1 ? '' : 's') + ' cleared' : '';
-    $('retryBtn').firstElementChild.textContent = 'RUSH AGAIN · R';
+    setFinishRewards(coins ? [{ kind: 'info', text: 'Stages cleared', value: run.stagesCleared }, { kind: 'coins', text: 'Coins', value: '+' + coins }] : []);
+    setFinishLabel($('retryBtn'), 'RUSH AGAIN');
     ui.nextBtn.classList.add('hidden'); $('shareBtn').classList.add('hidden'); $('ghostShareBtn').classList.add('hidden');
     $('finReplayBtn').classList.add('hidden'); $('finBoardBtn').classList.remove('hidden');
-    ui.finMenuBtn.firstElementChild.textContent = 'ALL RACES · ESC';
+    setFinishLabel(ui.finMenuBtn, 'ALL RACES');
     setTimeout(() => { if (G.mode === 'endless' && G.screen === 'race' && run?.over && !G.overlay) showOverlay('finish'); }, 1100);
   }
 

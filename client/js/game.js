@@ -245,14 +245,14 @@ function checkGates() {
   }
 }
 function sectorSummary(track, run, previous) {
-  if (!previous) return '';
+  if (!previous) return null;
   const checkpoints = track.triggers.filter(t => t.type === 'cp');
   const validTimes = attempt => Array.isArray(attempt.splits) && attempt.splits.length === checkpoints.length &&
     [...attempt.splits, attempt.steps].every((time, i) =>
       Number.isSafeInteger(time) && time > (i ? attempt.splits[i - 1] : 0));
-  if (!validTimes(previous) || !validTimes(run)) return '';
+  if (!validTimes(previous) || !validTimes(run)) return null;
   if (run.finishGate !== previous.finishGate &&
-      (previous.finishGate != null || track.triggers.filter(t => t.type === 'finish').length !== 1)) return '';
+      (previous.finishGate != null || track.triggers.filter(t => t.type === 'finish').length !== 1)) return null;
 
   // Older records have times but no gate IDs. Confirm their route from the recorded ghost.
   let previousOrder = previous.splitOrder;
@@ -265,7 +265,7 @@ function sectorSummary(track, run, previous) {
       return hits.length === 1 ? hits[0].idx : null;
     });
   }
-  if (previousOrder.length !== run.splitOrder.length || run.splitOrder.some((id, i) => id !== previousOrder[i])) return '';
+  if (previousOrder.length !== run.splitOrder.length || run.splitOrder.some((id, i) => id !== previousOrder[i])) return null;
 
   const ends = [...run.splits, run.steps], oldEnds = [...previous.splits, previous.steps];
   let largest = 0, sector = 0;
@@ -274,11 +274,11 @@ function sectorSummary(track, run, previous) {
     const oldDuration = oldEnds[i] - (i ? oldEnds[i - 1] : 0);
     if (duration - oldDuration > largest) { largest = duration - oldDuration; sector = i; }
   }
-  if (largest === 0) return 'Every sector matched or beat your previous best.';
+  if (largest === 0) return { label: 'Every part matched or beat your best' };
   const cpName = i => 'CP ' + (checkpoints.findIndex(t => t.idx === run.splitOrder[i]) + 1);
   const from = sector === 0 ? 'Start' : cpName(sector - 1);
   const to = sector === run.splits.length ? 'Finish' : cpName(sector);
-  return 'Biggest loss vs previous best · ' + from + ' → ' + to + ' · +' + (largest * DT).toFixed(3) + ' s';
+  return { label: 'Most time lost', value: from + ' → ' + to, delta: '+' + (largest * DT).toFixed(3) };
 }
 function finish(gate) {
   if (G.mode === 'ranked' || G.race.state === 'finished') return;
@@ -294,42 +294,43 @@ function finish(gate) {
   const ownerRun = result.car[0] === OWNER_CAR_STYLE;
   if (earnsCoins) RushEconomy.awardFinish(result).then(receipt => {
     if (receipt.ok && G.screen === 'race' && r.state === 'finished' && r.lastRun === result) {
-      ui.finUnlock.textContent = [ui.finUnlock.textContent, '+' + receipt.coins + ' finish coins'].filter(Boolean).join(' · ');
+      addFinishReward({ kind: 'coins', text: 'Finish bonus', value: '+' + receipt.coins });
     }
   });
   const sec = result.steps * DT, m = medalIndex(def, sec);
   if (earnsCoins) raceCoins(def, m).then(coins => {
     if (coins && G.screen === 'race' && r.state === 'finished' && r.lastRun === result)
-      ui.finUnlock.textContent = [ui.finUnlock.textContent, '+' + coins + ' medal coins'].filter(Boolean).join(' · ');
+      addFinishReward({ kind: 'coins', text: 'Medal bonus', value: '+' + coins });
   });
   if (!def.practice && G.mode !== 'test') dayBonus();
   const nextMedal = m < 0 ? MEDAL_NAMES.length - 1 : m - 1;
   const target = def.medals?.[nextMedal], name = MEDAL_NAMES[nextMedal];
   $('finMedalGap').textContent = !G.challenge && !def.tutorial && !def.practice && Number.isFinite(target) && name
-    ? (sec - target).toFixed(3) + ' s from ' + name[0] + name.slice(1).toLowerCase() : '';
+    ? '+' + (sec - target).toFixed(3) + ' to ' + name.toLowerCase() : '';
   captureShareableRun(def, result);
   if (G.mode === 'test' && !def.practice) rememberAuthorRun(def, result);
-  $('retryBtn').firstElementChild.textContent = G.challenge ? 'REMATCH · R' : 'RETRY · R';
+  setFinishLabel($('retryBtn'), G.challenge ? 'REMATCH' : 'RETRY');
   $('finishHeading').textContent = 'Finish time'; $('finReplayBtn').classList.remove('hidden'); $('finBoardBtn').classList.add('hidden');
   if (G.challenge) {
     const rival = G.challenge, delta = result.steps - rival.run.steps;
     const margin = (Math.abs(delta) * DT).toFixed(3) + ' s';
     ui.finTime.textContent = fmt(result.steps * DT);
-    ui.finMedal.textContent = delta === 0 ? 'TIE' : delta < 0 ? 'YOU WON' : rival.name + ' WON';
-    ui.finPB.textContent = delta === 0 ? 'Dead heat with ' + rival.name : margin + (delta < 0 ? ' ahead of ' : ' behind ') + rival.name;
-    ui.finPB.className = delta < 0 ? 'good' : '';
-    $('finSector').textContent = rival.name + ' · ' + fmt(rival.run.steps * DT);
-    ui.finUnlock.textContent = '';
+    finishMedal(-1, delta === 0 ? 'TIE' : delta < 0 ? 'YOU WON' : rival.name + ' WON');
+    if (delta === 0) finishCompare('Dead heat with ' + rival.name);
+    else finishCompare(delta < 0 ? 'Ahead of ' + rival.name : 'Behind ' + rival.name, '', (delta < 0 ? '−' : '+') + margin, delta < 0);
+    finishNote(rival.name, fmt(rival.run.steps * DT));
+    setFinishRewards([]);
     ui.nextBtn.classList.add('hidden');
     $('shareBtn').classList.add('hidden');
-    ui.finMenuBtn.firstElementChild.textContent = 'ALL RACES · ESC';
+    setFinishLabel(ui.finMenuBtn, 'ALL RACES');
     sound.chime(delta <= 0); buzz(40);
     revealFinish(result);
     return;
   }
   const prev = G.best, isBest = !def.practice && (!prev || r.steps < prev.steps);
   const openBefore = TRACKS.map((t, k) => unlocked(k));
-  $('finSector').textContent = def.practice ? '' : sectorSummary(G.trk, result, prev);
+  const lost = def.practice ? null : sectorSummary(G.trk, result, prev);
+  finishNote(lost?.label || '', lost?.value, lost?.delta);
   if (isBest) {
     // The controls are kept only until the time is checked online (see online.js), not in the saved best.
     const { drive, ...saved } = result;
@@ -365,22 +366,22 @@ function finish(gate) {
   if (!ownerRun && typeof online !== 'undefined') online.submit(def, G.best, isBest);
   sound.chime(true); sound.cheer(isBest && !!prev ? 1 : 0.6);
   ui.finTime.textContent = fmt(sec);
-  ui.finMedal.innerHTML = def.practice ? 'TEST FROM HERE' : !def.medals ? 'TEST DRIVE' : m >= 0 ? medalDot(m, 22) + MEDAL_NAMES[m] + ' MEDAL' : 'NO MEDAL · BRONZE IS ' + fmt(def.medals[3]);
-  if (def.practice) { ui.finPB.textContent = 'PRACTICE RUN FROM THE MIDDLE · TIME NOT SAVED'; ui.finPB.className = ''; }
-  else if (isBest && prev) { ui.finPB.textContent = 'NEW PERSONAL BEST  −' + ((prev.steps - r.steps) * DT).toFixed(3); ui.finPB.className = 'good'; }
-  else if (isBest) { ui.finPB.textContent = 'FIRST TIME SET'; ui.finPB.className = 'good'; }
-  else { ui.finPB.textContent = 'BEST ' + fmt(prev.steps * DT) + '   +' + ((r.steps - prev.steps) * DT).toFixed(3); ui.finPB.className = ''; }
+  finishMedal(def.practice || !def.medals ? -1 : m, def.practice ? 'TEST FROM HERE' : !def.medals ? 'TEST DRIVE' : m >= 0 ? MEDAL_NAMES[m] + ' MEDAL' : 'NO MEDAL');
+  const owner = ownerRun ? 'Sovereign · private time · ' : '';
+  if (def.practice) finishCompare('Practice from the middle · time not saved');
+  else if (isBest && prev) finishCompare(owner + 'New personal best', '', '−' + ((prev.steps - r.steps) * DT).toFixed(3), true);
+  else if (isBest) finishCompare(owner + 'First time set', '', '', true);
+  else finishCompare(owner + 'Best', fmt(prev.steps * DT), '+' + ((r.steps - prev.steps) * DT).toFixed(3), false);
   const nowUnlockedNext = G.mode === 'campaign' && G.trackIdx + 1 < TRACKS.length && unlocked(G.trackIdx + 1);
-  ui.finUnlock.textContent = TRACKS.map((t, k) => !openBefore[k] && unlocked(k) ? (k > 0 && TRACKS[k - 1].world !== t.world ? 'NEW WORLD UNLOCKED: ' + THEMES[t.world].name.toUpperCase()
-    : 'NEW TRACK UNLOCKED: ' + t.name.toUpperCase()) : '').filter(Boolean).join(' · ');
-  if (gifts.length) ui.finUnlock.textContent = (ui.finUnlock.textContent ? ui.finUnlock.textContent + ' · ' : '') + '🎁 NEW: ' + gifts.join(' · ');
+  setFinishRewards(TRACKS.map((t, k) => !openBefore[k] && unlocked(k) ? (k > 0 && TRACKS[k - 1].world !== t.world
+    ? { kind: 'world', text: 'New world', value: THEMES[t.world].name } : { kind: 'track', text: 'New track', value: t.name }) : null).filter(Boolean));
+  for (const gift of gifts) addFinishReward({ kind: 'item', text: 'New item', value: gift });
   ui.nextBtn.classList.toggle('hidden', !nowUnlockedNext && G.mode !== 'tutorial');
-  ui.nextBtn.firstElementChild.textContent = G.mode === 'tutorial' ? 'START CAMPAIGN ▶' : 'NEXT TRACK · N';
-  if (G.mode === 'tutorial') { ui.finMedal.innerHTML = '🎓 TRAINING COMPLETE'; ui.finPB.textContent = "YOU'RE READY FOR THE CAMPAIGN!"; ui.finPB.className = 'good'; ui.finUnlock.textContent = ''; }
-  if (ownerRun) ui.finPB.textContent = 'SOVEREIGN · PRIVATE TIME · ' + ui.finPB.textContent;
+  setFinishLabel(ui.nextBtn, G.mode === 'tutorial' ? 'START CAMPAIGN' : 'NEXT TRACK');
+  if (G.mode === 'tutorial') { finishMedal(-1, 'TRAINING COMPLETE'); finishCompare("You're ready for the campaign", '', '', true); setFinishRewards([]); }
   $('shareBtn').classList.toggle('hidden', !def.daily || ownerRun);
   const exitLabel = { test: 'EDITOR', daily: 'DAILY TRACK', tutorial: 'ALL RACES' }[G.mode];
-  ui.finMenuBtn.firstElementChild.textContent = (G.mode === 'showcase' ? showcaseExitLabel() : exitLabel || 'TRACKS') + ' · ESC';
+  setFinishLabel(ui.finMenuBtn, G.mode === 'showcase' ? showcaseExitLabel() : exitLabel || 'TRACKS');
   if (G.mode === 'party') { online.partyFinished(r.steps); return; }
   if (G.mode === 'knockout') Knockout.finished(result);
   revealFinish(result);
@@ -530,7 +531,7 @@ function checkRewards(quiet) {   // returns the names of rewards that just opene
   const fresh = REWARDS.filter(r => rewardProgress(r) >= r.n && !stats.rewardsSeen.includes(r.name));
   if (!fresh.length) return [];
   stats.rewardsSeen = stats.rewardsSeen.concat(fresh.map(r => r.name)); saveStats();
-  if (!quiet) fresh.forEach((r, k) => setTimeout(() => { toast('🎁 NEW REWARD: ' + r.name + ' · SEE THE GARAGE'); sound.beep(1568, 0.18); }, 2600 + k * 1800));
+  if (!quiet) fresh.forEach((r, k) => setTimeout(() => { toast('NEW REWARD: ' + r.name + ' · SEE THE GARAGE'); sound.beep(1568, 0.18); }, 2600 + k * 1800));
   return fresh.map(r => r.name);
 }
 // ---- coins for racing, besides challenges: medals (once per track and medal), the daily track, and a bonus for
@@ -584,7 +585,7 @@ function refreshChallenges() {
     const earned = RushEconomy.claimed(c.id);
     const done = earned || stats.done.includes(c.id) || c.p() >= 1, p = done ? 1 : clamp(c.p(), 0, 1);
     const coins = RushEconomy.rewards[c.id];
-    return '<div class="chcard' + (done ? ' done' : '') + '"><div class="chname">' + (done ? '🏆 ' : '') + c.name.toUpperCase() + '</div><div class="chdesc">' + c.desc +
+    return '<div class="chcard' + (done ? ' done' : '') + '"><div class="chname">' + (done ? '<i class="ic ic-trophy"></i>' : '') + c.name.toUpperCase() + '</div><div class="chdesc">' + c.desc +
       '</div><div class="chbar"><i style="width:' + Math.round(p * 100) + '%"></i></div><div class="chcoins">' +
       (earned ? coins + ' coins earned' : '+' + coins + ' coins') + '</div></div>';
   }).join('');
@@ -626,9 +627,10 @@ function refreshDaily() {
   G.dailyDef = def;
   $('dNum').textContent = 'DAILY #' + def.num;
   $('dDate').textContent = new Date(def.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase() + ' · ' + THEMES[def.world].name;
+  $('dMap').innerHTML = trackMap(def.code);
   $('dMedals').innerHTML = def.medals.map((s, q) => '<div class="row">' + medalDot(q) + MEDAL_NAMES[q] + '<b>' + fmt(s) + '</b></div>').join('');
   $('dBest').innerHTML = b ? (m >= 0 ? medalDot(m) : '') + fmt(b.steps * DT) : '—';
-  $('dStreak').textContent = stats.streak > 1 && (stats.lastDaily === dayString() || stats.lastDaily === dayString(-1)) ? '🔥 ' + stats.streak + ' DAY STREAK' : '';
+  $('dStreak').innerHTML = stats.streak > 1 && (stats.lastDaily === dayString() || stats.lastDaily === dayString(-1)) ? '<i class="ic ic-flame"></i>' + stats.streak + ' DAY STREAK' : '';
   if (G.def !== def && (!G.def || G.def.id !== def.id)) loadTrack(def);
 }
 function shareText(def) {
@@ -830,7 +832,134 @@ const ui = {
   finUnlock: $('finUnlock'), nextBtn: $('nextBtn'), finMenuBtn: $('finMenuBtn'), toast: $('toast'),
 };
 for (let k = 0; k < 24; k++) { const i = document.createElement('i'); if (k >= 15) i.className = k >= 20 ? 'r' : 'y'; ui.speedBar.appendChild(i); }
-const medalDot = (k, size = 14) => '<i class="medal" style="width:' + size + 'px;height:' + size + 'px;background:' + MEDAL_COLS[k] + '"></i>';
+// A colour multiplied toward black (f < 1) or toward white (f > 1), as #rrggbb.
+function shadeHex(hex, f) {
+  const n = parseInt(hex.slice(1), 16), ch = [n >> 16, (n >> 8) & 255, n & 255];
+  return '#' + ch.map(c => Math.round(f <= 1 ? c * f : c + (255 - c) * (f - 1)).toString(16).padStart(2, '0')).join('');
+}
+// A small medal coin, for lists and the HUD.
+const medalDot = (k, size = 14) => '<i class="medal" style="--m:' + MEDAL_COLS[k] + ';--md:' + shadeHex(MEDAL_COLS[k], 0.62) +
+  ';width:' + size + 'px;height:' + size + 'px"></i>';
+// The big medal on the finish sheet: a coin with a star on a ribbon.
+function medalBadge(k) {
+  const c = MEDAL_COLS[k], d = shadeHex(c, 0.6), l = shadeHex(c, 1.45);
+  return '<svg viewBox="0 0 72 92" aria-hidden="true">' +
+    '<path d="M16 0h15l11 34H27z" fill="#1f6fe8"/><path d="M41 0h15L45 34H30z" fill="#ff5b1f"/>' +
+    '<circle cx="39" cy="62" r="27" fill="rgba(0,0,0,.3)"/>' +
+    '<circle cx="35" cy="58" r="27" fill="' + d + '"/><circle cx="35" cy="58" r="21.5" fill="' + c + '"/>' +
+    '<path d="M35 43.5l4.4 9 9.9 1.4-7.2 7 1.7 9.8-8.8-4.6-8.8 4.6 1.7-9.8-7.2-7 9.9-1.4z" fill="' + d + '"/>' +
+    '<path d="M19 52a17 17 0 0 1 11-10.5" stroke="' + l + '" stroke-width="3.5" stroke-linecap="round" fill="none"/></svg>';
+}
+
+// A small top-down map of a track for the menu cards: green start, yellow checkpoints,
+// chequered finish. Where the road passes over itself, the upper road is drawn again
+// on top so bridges read as bridges. Maps are cached by track code.
+const trackMaps = new Map();
+function segCross(a, b, c, d) {
+  const rx = b[0] - a[0], ry = b[1] - a[1], sx = d[0] - c[0], sy = d[1] - c[1];
+  const den = rx * sy - ry * sx; if (Math.abs(den) < 1e-9) return null;
+  const qx = c[0] - a[0], qy = c[1] - a[1];
+  const t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
+  return t > 0 && t < 1 && u > 0 && u < 1 ? [t, u] : null;
+}
+function trackMap(code) {
+  if (trackMaps.has(code)) return trackMaps.get(code);
+  let svg = '';
+  try {
+    const trk = buildTrack(code), pts = trk.path.map(q => q.p);
+    if (pts.length > 1) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+      const W = 100, H = 64, pad = 8;
+      const k = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1), (H - 2 * pad) / Math.max(z1 - z0, 1));
+      const ox = (W - (x1 - x0) * k) / 2, oz = (H - (z1 - z0) * k) / 2;
+      const map = p => [(p[0] - x0) * k + ox, (p[2] - z0) * k + oz, p[1]];
+      // drop points in the middle of straight, even stretches: smaller drawing, faster bridge search
+      const all = pts.map(map), P = [all[0]];
+      for (let i = 1; i < all.length; i++) {
+        const a = P[P.length - 1], b = all[i], c = all[i + 1];
+        const la = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (la < 1e-3 && i < all.length - 1) continue;
+        if (c && P.length > 1) {
+          const lb = Math.hypot(c[0] - b[0], c[1] - b[1]);
+          const turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+          const ahead = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]);
+          if (lb > 1e-3 && ahead > 0 && Math.abs(turn) < 0.01 * la * lb &&
+              Math.abs((b[2] - a[2]) / la - (c[2] - b[2]) / lb) < 0.01) continue;
+        }
+        P.push(b);
+      }
+      const n = P.length;
+      const xy = p => p[0].toFixed(1) + ',' + p[1].toFixed(1);
+      const road = (list, bridge) => { const pl = '" points="' + list.map(xy).join(' ') + '"/>';
+        return (bridge ? '<polyline class="tm-b' + pl : '') + '<polyline class="tm-r' + pl + '<polyline class="tm-l' + pl; };
+      // the road within L of a point on segment s, following the line
+      const piece = (s, t, L) => {
+        const mid = [P[s][0] + (P[s + 1][0] - P[s][0]) * t, P[s][1] + (P[s + 1][1] - P[s][1]) * t];
+        const walk = (from, step) => {
+          const out = []; let left = L, q = mid;
+          for (let i = from; i >= 0 && i < n && left > 0; i += step) {
+            const p = P[i], dd = Math.hypot(p[0] - q[0], p[1] - q[1]);
+            if (dd >= left) { const u = left / dd; out.push([q[0] + (p[0] - q[0]) * u, q[1] + (p[1] - q[1]) * u]); break; }
+            out.push(p); left -= dd; q = p;
+          }
+          return out;
+        };
+        return [...walk(s, -1).reverse(), mid, ...walk(s + 1, 1)];
+      };
+      let bridges = '';
+      for (let a = 0; a < n - 1; a++) for (let b = a + 2; b < n - 1; b++) {
+        const hit = segCross(P[a], P[a + 1], P[b], P[b + 1]); if (!hit) continue;
+        const ya = P[a][2] + (P[a + 1][2] - P[a][2]) * hit[0], yb = P[b][2] + (P[b + 1][2] - P[b][2]) * hit[1];
+        if (Math.abs(ya - yb) < LV / 2) continue;   // same height: a crossroads
+        bridges += ya > yb ? road(piece(a, hit[0], 7), true) : road(piece(b, hit[1], 7), true);
+      }
+      const tileAt = type => trk.tiles.filter(t => t.type === type && t.c).map(t => map(t.c));
+      const dot = (p, cls, r) => '<circle class="' + cls + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="' + r + '"/>';
+      const fin = tileAt('finish')[0] || P[n - 1], st = tileAt('start')[0] || P[0];
+      const fx = (fin[0] - 3.5).toFixed(1), fy = (fin[1] - 3.5).toFixed(1);
+      svg = '<svg class="tmap" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' + road(P) + bridges +
+        tileAt('cp').map(p => dot(p, 'tm-c', 1.9)).join('') + dot(st, 'tm-s', 3.4) +
+        '<g transform="translate(' + fx + ' ' + fy + ')"><rect class="tm-f" width="7" height="7"/><path d="M0 0h3.5v3.5H0zM3.5 3.5H7V7H3.5z" fill="#0d121e"/></g></svg>';
+    }
+  } catch (e) { svg = ''; }
+  trackMaps.set(code, svg);
+  return svg;
+}
+
+// ---------------------------------------------------------------------
+// The finish sheet. Every mode fills it with these, so they all share one layout.
+// ---------------------------------------------------------------------
+const escHTML = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// A button's label. The key or pad button that presses it is shown next to it (refreshFinishInputHints).
+function setFinishLabel(button, text) { button.firstElementChild.textContent = text; }
+// Your result against something: a label, a value and how it compares ('good', 'bad' or plain).
+function finishCompare(label, value = '', delta = '', good = null) {
+  ui.finPB.className = good === true ? 'good' : good === false ? 'bad' : '';
+  ui.finPB.innerHTML = label ? '<span>' + escHTML(label) + '</span>' + (value ? '<b>' + escHTML(value) + '</b>' : '') +
+    (delta ? '<em>' + escHTML(delta) + '</em>' : '') : '';
+}
+// One line of detail under the result, for example where time was lost.
+function finishNote(label, value = '', delta = '') {
+  $('finSector').innerHTML = label ? '<span>' + escHTML(label) + '</span>' + (value ? '<b>' + escHTML(value) + '</b>' : '') +
+    (delta ? '<em>' + escHTML(delta) + '</em>' : '') : '';
+}
+// The medal earned (or none). Fills the line under the time and the big medal beside it.
+function finishMedal(m, text) {
+  const award = $('finAward'), emblem = $('finEmblem');
+  award.style.setProperty('--medal', m >= 0 ? MEDAL_COLS[m] : '#ffffff');
+  award.classList.toggle('won', m >= 0);
+  ui.finMedal.textContent = text;
+  emblem.innerHTML = m >= 0 ? medalBadge(m) : '';
+}
+// Rewards, one per row: { kind: 'track' | 'world' | 'item' | 'coins' | 'info', text, value }.
+const finishRewards = [];
+function drawFinishRewards() {
+  ui.finUnlock.innerHTML = finishRewards.map(r => '<div class="fin-reward ' + r.kind + '"><i aria-hidden="true"></i><span>' +
+    escHTML(r.text) + '</span>' + (r.value != null && r.value !== '' ? '<b>' + escHTML(r.value) + '</b>' : '') + '</div>').join('');
+}
+function setFinishRewards(list = []) { finishRewards.length = 0; finishRewards.push(...list); drawFinishRewards(); }
+function addFinishReward(reward) { finishRewards.push(reward); drawFinishRewards(); }
 
 const SCREENS = ['menu', 'modes', 'ranked', 'tracks', 'garage', 'editor', 'studio', 'daily', 'challenges', 'replay', 'party'];
 const OVERLAYS = ['pause', 'settings', 'finish', 'codeBox', 'photoBox', 'board', 'ghostHub'];
@@ -872,19 +1001,21 @@ function showOverlay(name) {
     sheet.focus({ preventScroll: true });
   }
 }
+// Your name plate on the finish sheet, in your driver tag's colour.
 function refreshFinishTag() {
-  const badge = $('finDriverTag'), color = RushCollection.colorFor(RushEconomy.tagColorId);
-  badge.style.color = color;
-  badge.textContent = RushEconomy.tagName ? 'Driver tag · ' + RushEconomy.tagName : color ? getRacingName() || 'Driver' : '';
+  const badge = $('finDriverTag'), color = RushCollection.colorFor(RushEconomy.tagColorId), name = getRacingName();
+  badge.style.color = color || '';
+  badge.innerHTML = (name ? '<b>' + escHTML(name) + '</b>' : '') + (RushEconomy.tagName ? '<span>' + escHTML(RushEconomy.tagName) + '</span>' : '');
 }
 function refreshFinishInputHints() {
   for (const [button, key, padKey] of [
     [$('retryBtn'), 'R', 'A'], [ui.nextBtn, 'N', 'Y'],
     [$('finish').querySelector('[data-act="replay"]'), 'V', ''], [ui.finMenuBtn, 'ESC', 'B'],
   ]) {
-    const label = button.firstElementChild, base = label.textContent.split(' · ')[0];
+    let hint = button.querySelector('kbd');
+    if (!hint) { hint = document.createElement('kbd'); button.appendChild(hint); }
     const shortcut = activeInput === 'keyboard' ? key : activeInput === 'pad' ? padKey : '';
-    label.textContent = shortcut ? base + ' · ' + shortcut : base;
+    hint.textContent = shortcut; hint.hidden = !shortcut;
   }
 }
 function hideOverlay() { G.overlay = null; for (const o of OVERLAYS) $(o).classList.add('hidden'); document.body.classList.remove('ovl'); }
@@ -933,13 +1064,13 @@ function refreshTracks() {
   $('communityImport').classList.toggle('hidden', tabWorld !== 'community');
   const tabs = WORLD_ORDER.map(w => {
     const first = TRACKS.findIndex(t => t.world === w);
-    return '<button class="wtab' + (w === tabWorld ? ' on' : '') + '" data-world="' + w + '">' + THEMES[w].name + (unlocked(first) ? '' : ' 🔒') + '</button>';
+    return '<button class="wtab' + (w === tabWorld ? ' on' : '') + '" data-world="' + w + '">' + THEMES[w].name + (unlocked(first) ? '' : '<i class="ic ic-lock after"></i>') + '</button>';
   });
   $('worldTabs').innerHTML = tabWorld === 'community' ? '' : tabs.join('');
   $('tracksTitle').textContent = tabWorld === 'community' ? 'COMMUNITY TRACKS' : 'CHOOSE A TRACK';
   const cityNight = tabWorld === 'city';
-  $('condBar').innerHTML = [['day', '☀️ DAY'], ['night', '🌙 NIGHT']].map(([v, l]) => '<button class="seg' + ((cityNight ? 'night' : settings.time) === v ? ' on' : '') + (cityNight && v === 'day' ? ' off' : '') + '" data-ck="time" data-cv="' + v + '">' + l + '</button>').join('') +
-    '<span class="cgap"></span>' + [['clear', 'CLEAR'], ['rain', '🌧️ RAIN'], ['fog', '🌫️ FOG']].map(([v, l]) => '<button class="seg' + (settings.weather === v ? ' on' : '') + '" data-ck="weather" data-cv="' + v + '">' + l + '</button>').join('');
+  $('condBar').innerHTML = [['day', '<i class="ic ic-sun"></i>DAY'], ['night', '<i class="ic ic-moon"></i>NIGHT']].map(([v, l]) => '<button class="seg' + ((cityNight ? 'night' : settings.time) === v ? ' on' : '') + (cityNight && v === 'day' ? ' off' : '') + '" data-ck="time" data-cv="' + v + '">' + l + '</button>').join('') +
+    '<span class="cgap"></span>' + [['clear', 'CLEAR'], ['rain', '<i class="ic ic-rain"></i>RAIN'], ['fog', '<i class="ic ic-fog"></i>FOG']].map(([v, l]) => '<button class="seg' + (settings.weather === v ? ' on' : '') + '" data-ck="weather" data-cv="' + v + '">' + l + '</button>').join('');
   if (tabWorld !== 'community') {
     const def = !G.world.homeGrid && TRACKS.includes(G.def) && G.def.world === tabWorld ? G.def :
       TRACKS[G.trackIdx].world === tabWorld ? TRACKS[G.trackIdx] : TRACKS.find(t => t.world === tabWorld);
@@ -955,16 +1086,21 @@ function refreshTracks() {
     const privateBest = ownerSelected ? store.get(ownerBestKey(t), null) : null;
     const displayedBest = ownerSelected ? privateBest : b;
     const medalSource = m >= 0 && (!b || medalIndex(t, b.steps * DT) !== m)
-      ? (ownerCourseMedals[trackRecordKey(t)] === m ? ' · SOLO' : ' · PRIOR LAYOUT') : '';
-    return '<div class="tcard' + (open ? '' : ' locked') + '" data-track="' + k + '">' +
-      '<div class="tnum">' + String(k + 1).padStart(2, '0') + '</div>' +
+      ? (ownerCourseMedals[trackRecordKey(t)] === m ? 'SOLO' : 'PRIOR LAYOUT') : '';
+    const head = '<div class="thead"><div class="ttl"><div class="tnum">' + String(k + 1).padStart(2, '0') + '</div>' +
       (open ? '<button class="tname track-start" aria-label="Race ' + t.name + '">' + t.name.toUpperCase() + '</button>' :
-        '<div class="tname">' + t.name.toUpperCase() + '</div>') +
-      (open ? '<div class="tmedal">' + (m >= 0 ? medalDot(m, 18) + MEDAL_NAMES[m] + medalSource : '<span class="dim">NO MEDAL YET</span>') + '</div>' +
-              '<div class="tbest">' + (displayedBest ? fmt(displayedBest.steps * DT) + (ownerSelected ? ' · PRIVATE' : '') : '—') + '</div>' +
-              '<div class="tmedals">' + t.medals.map((s, q) => medalDot(q, 10) + fmt(s).slice(2)).join(' ') + '</div>'
-            : '<div class="tlock">🔒 ' + lockText(k) + '</div>') +
-      '<button class="tlb" data-board="' + k + '" aria-label="' + t.name + ' leaderboard">LEADERBOARD</button></div>';
+              '<div class="tname">' + t.name.toUpperCase() + '</div>') + '</div>' + trackMap(t.code) + '</div>';
+    if (!open) return '<div class="tcard locked" data-track="' + k + '">' + head +
+      '<div class="tlock"><i class="ic ic-lock"></i><span>' + lockText(k) + '</span></div></div>';
+    // medal targets: the ones you have already beaten are lit
+    const targets = t.medals.map((s, q) => '<span' + (m >= 0 && q >= m ? ' class="got"' : '') + '>' + medalDot(q, 10) +
+      (s < 60 ? fmt(s).slice(2) : fmt(s)) + '</span>').join('');
+    return '<div class="tcard" data-track="' + k + '">' + head +
+      '<div class="tstat"><div class="tbest"><small>' + (ownerSelected ? 'PRIVATE BEST' : 'YOUR BEST') + '</small>' +
+        (displayedBest ? fmt(displayedBest.steps * DT) : '<span class="none">NO TIME YET</span>') + '</div>' +
+        (m >= 0 ? '<div class="tmedal">' + medalDot(m, 16) + '<span>' + MEDAL_NAMES[m] + (medalSource ? '<small>' + medalSource + '</small>' : '') + '</span></div>' : '') + '</div>' +
+      '<div class="tmedals">' + targets + '</div>' +
+      '<button class="tlb" data-board="' + k + '" aria-label="' + t.name + ' leaderboard"><i class="ic ic-trophy"></i>LEADERBOARD</button></div>';
   }).join('');
 }
 $('condBar').addEventListener('click', e => {
@@ -1199,7 +1335,7 @@ function refreshGarage() {
     ') 28%, rgb(' + w.rim.map(v => v * 255 | 0) + ') 30%, rgb(' + w.rim.map(v => v * 255 | 0) + ') 62%, #17181c 64%)');
   $('stickers').innerHTML = STICKERS.map((s,k) => '<button class="seg' + (k === carPrefs.sticker ? ' on' : '') +
     (isOpen('sticker', k) ? '' : ' lock') + '" data-sticker="' + k + '" aria-pressed="' + (k === carPrefs.sticker) + '">' +
-    (isOpen('sticker', k) ? '' : '🔒 ') + s + '</button>').join('');
+    (isOpen('sticker', k) ? '' : '<i class="ic ic-lock"></i>') + s + '</button>').join('');
   refreshGarageShop();
   if (garagePage === 'livery') refreshGarageIdentity();
   if (garagePage === 'crates') refreshGarageCrates();
@@ -1690,7 +1826,7 @@ function refreshModes() {
   $('endlessBest').textContent = endlessDay ? 'BEST TODAY ' + Endless.distanceText(endlessDay) + (endlessEver > endlessDay ? ' · ALL-TIME ' + Endless.distanceText(endlessEver) : '')
     : endlessEver ? 'ALL-TIME BEST ' + Endless.distanceText(endlessEver) : '';
   const tb = bestFor(TRAINING);
-  $('mTraining').textContent = stats.tutorialDone ? 'DONE ✓' + (tb ? ' · BEST ' + fmt(tb.steps * DT) : '') : 'START HERE IF YOU ARE NEW';
+  $('mTraining').innerHTML = stats.tutorialDone ? 'DONE<i class="ic ic-check after"></i>' + (tb ? ' · BEST ' + fmt(tb.steps * DT) : '') : 'START HERE IF YOU ARE NEW';
   try {
     const d = dailyDef(), b = bestFor(d), m = b ? medalIndex(d, b.steps * DT) : -1;
     $('mDailyCard').dataset.world = d.world;
@@ -1725,6 +1861,10 @@ function pause() {
     if (G.mode === 'party') { quitRace(); return; }   // party races keep going for the others
     G.race.paused = true;
     $('pauseQuit').firstElementChild.textContent = G.mode === 'test' ? 'BACK TO EDITOR' : G.mode === 'showcase' ? 'BACK TO ' + showcaseExitLabel() : ['daily', 'tutorial', 'challenge'].includes(G.mode) ? 'QUIT TO MENU' : 'QUIT TO TRACKS';
+    // the track and your best time on it, so a pause shows what you are chasing
+    const def = G.def, timed = def && def.name && !['endless', 'knockout', 'tutorial', 'test'].includes(G.mode);
+    const best = timed ? bestFor(def) : null, m = best ? medalIndex(def, best.steps * DT) : -1;
+    $('pauseInfo').innerHTML = timed ? escHTML(def.name.toUpperCase()) + (best ? (m >= 0 ? medalDot(m, 13) : ' · ') + 'BEST<b>' + fmt(best.steps * DT) + '</b>' : '') : '';
     showOverlay('pause');
   }
 }
@@ -1794,16 +1934,16 @@ function firstRaceCue(r) {
   return 'Turn ' + direction + ' · ' + control;
 }
 const TIPS = [   // 'at' and 'until' are piece numbers on the training track
-  { at: 0, until: 2, icon: '🏁', text: () => (settings.autoGas && activeInput === 'touch' ? 'Auto gas is on. ' : 'Hold ' + keyName('gas') + ' to drive. ') + 'Steer with ' + keyName('steer') },
-  { at: 2, until: 5, icon: '🔷', text: () => 'Drive through every blue CHECKPOINT gate' },
-  { at: 5, until: 7, icon: '🛑', text: () => 'Tight turn! Tap ' + keyName('brake') + ' to slow down first' },
-  { at: 7, until: 10, icon: '💨', text: () => 'Hold ' + keyName('drift') + ' into the turn. Steer back to catch the slide.' },
-  { at: 10, until: 13, icon: '⚡', text: () => 'Orange pads give you a BOOST' },
-  { at: 13, until: 17, icon: '🛫', text: () => 'Carry speed up the ramp. In the air, point the nose where you’re moving.' },
-  { at: 17, until: 21, icon: '↺', text: () => 'Fell off? Press ' + keyName('cp') + ' to go back to the last checkpoint' },
-  { at: 21, until: 24, icon: '➰', text: () => 'Wide turn: you can take it almost at full speed' },
-  { at: 24, until: 28, icon: '🌀', text: () => (settings.autoGas && activeInput === 'touch' ? 'LOOP! Don\'t brake, keep your speed up' : 'LOOP! Keep holding ' + keyName('gas') + ' all the way round') },
-  { at: 28, until: 99, icon: '🏁', text: () => 'Cross the FINISH line!' },
+  { at: 0, until: 2, icon: '<i class="ic ic-flag solo"></i>', text: () => (settings.autoGas && activeInput === 'touch' ? 'Auto gas is on. ' : 'Hold ' + keyName('gas') + ' to drive. ') + 'Steer with ' + keyName('steer') },
+  { at: 2, until: 5, icon: '<i class="ic ic-gate solo"></i>', text: () => 'Drive through every blue CHECKPOINT gate' },
+  { at: 5, until: 7, icon: '<i class="ic ic-stop solo"></i>', text: () => 'Tight turn! Tap ' + keyName('brake') + ' to slow down first' },
+  { at: 7, until: 10, icon: '<i class="ic ic-drift solo"></i>', text: () => 'Hold ' + keyName('drift') + ' into the turn. Steer back to catch the slide.' },
+  { at: 10, until: 13, icon: '<i class="ic ic-bolt solo"></i>', text: () => 'Orange pads give you a BOOST' },
+  { at: 13, until: 17, icon: '<i class="ic ic-ramp solo"></i>', text: () => 'Carry speed up the ramp. In the air, point the nose where you’re moving.' },
+  { at: 17, until: 21, icon: '<i class="ic ic-respawn solo"></i>', text: () => 'Fell off? Press ' + keyName('cp') + ' to go back to the last checkpoint' },
+  { at: 21, until: 24, icon: '<i class="ic ic-turn solo"></i>', text: () => 'Wide turn: you can take it almost at full speed' },
+  { at: 24, until: 28, icon: '<i class="ic ic-loop solo"></i>', text: () => (settings.autoGas && activeInput === 'touch' ? 'LOOP! Don\'t brake, keep your speed up' : 'LOOP! Keep holding ' + keyName('gas') + ' all the way round') },
+  { at: 28, until: 99, icon: '<i class="ic ic-flag solo"></i>', text: () => 'Cross the FINISH line!' },
 ];
 function updateTips() {
   const el = $('tip');
@@ -1888,7 +2028,7 @@ function openReplay(from, run, origin = null, driverName = '') {
   refreshReplayCams(); refreshReplayButtons(); showReplayTime(G.replay);
 }
 function refreshReplayButtons() {
-  $('rpPlayBtn').firstElementChild.textContent = G.replay.playing ? '❚❚' : '▶';
+  $('rpPlayBtn').firstElementChild.innerHTML = '<i class="ic solo ic-' + (G.replay.playing ? 'pause' : 'play') + '"></i>';
   $('rpPlayBtn').ariaLabel = G.replay.playing ? 'Pause replay' : 'Play replay';
   $('rpSpeedBtn').firstElementChild.textContent = G.replay.speed + 'x';
 }
@@ -1949,7 +2089,7 @@ async function offerPhoto(replay, shot) {
   if (!saved && G.replay !== replay) return;
   if (countPhoto) { stats.photos++; saveStats(); checkChallenges(); }
   if (G.replay !== replay) return;
-  if (saved) toast('📷 Photo saved');
+  if (saved) toast('Photo saved');
   else { $('photoImg').src = shot.url; showOverlay('photoBox'); }
 }
 const capCache = {};
@@ -2009,7 +2149,7 @@ function editorTimeline() {
   hint.classList.toggle('warn', !!warning);
   $('undoBtn').disabled = !ed.undo.length && ed.toks.length <= 1;
   $('redoBtn').disabled = !ed.redo.length;
-  $('testHereBtn').firstElementChild.textContent = selected === null ? '▶ FROM HERE' : '▶ TEST #' + (selected + 1);
+  $('testHereBtn').querySelector('b').textContent = selected === null ? 'FROM HERE' : 'TEST #' + (selected + 1);
   $('viewBtn').classList.toggle('on', ed.all);
 }
 function selectPiece(index) {
@@ -2399,7 +2539,7 @@ function resetPad() {
     setInputDevice(racing && (G.mode === 'party' || G.mode === 'ranked') ? 'keyboard' : lastNonPadInput);
   }
 }
-window.addEventListener('gamepadconnected', () => { toast('🎮 Controller connected'); });
+window.addEventListener('gamepadconnected', () => { toast('Controller connected'); });
 window.addEventListener('gamepaddisconnected', e => {
   if (pad.index === (e.gamepad?.index ?? 0)) { resetPad(); toast('Controller disconnected', true); }
 });
@@ -2723,10 +2863,10 @@ function effects(dt, M, speed) {
     if (!skidding) { G.skidLast[k] = null; continue; }
     if (!G.skidLast[k]) { G.skidLast[k] = wp; continue; }
     if (len(sub(wp, G.skidLast[k])) > 0.6) { addSkid(G.skidLast[k], wp, car.visN, car.onIce ? [0.55, 0.7, 0.85] : [0.05, 0.05, 0.06]); G.skidLast[k] = wp; }
-    if (drifting && !wet && Math.random() < dt * (8 + 24 * slip)) {
+    if (drifting && !wet && Math.random() < dt * (10 + 28 * slip)) {
       const tint = car.onIce ? [0.81, 0.90, 1.0] : [0.87, 0.86, 0.84];
       spawn(add(wp, [0, 0.18, 0]), add(mul(car.vel, 0.15), [(Math.random() - 0.5) * 2, 0.9 + Math.random(), (Math.random() - 0.5) * 2]),
-        car.onIce ? 0.4 : 0.7 + slip * 0.5, 0.3, 1.3 + slip * 0.6, tint, 0.12 + slip * 0.18, 0.5);
+        car.onIce ? 0.4 : 0.75 + slip * 0.55, 0.3, 1.4 + slip * 0.7, tint, 0.15 + slip * 0.21, 0.5);
     }
   }
   if (car.impact > 0) {
@@ -2776,7 +2916,7 @@ function updateHUD(speed) {
   else if (def.medals) {
     const pb = G.best ? G.best.steps * DT : Infinity, next = [3, 2, 1, 0].find(q => pb > def.medals[q]);
     ui.target.innerHTML = next != null ? medalDot(next) + MEDAL_NAMES[next] + ' TARGET<b>' + fmt(def.medals[next]) + '</b>' : medalDot(0) + 'ALL MEDALS EARNED';
-  } else ui.target.innerHTML = G.mode === 'party' ? 'PARTY RACE' : G.mode === 'tutorial' ? '🎓 TRAINING' : 'TEST DRIVE';
+  } else ui.target.innerHTML = G.mode === 'party' ? 'PARTY RACE' : G.mode === 'tutorial' ? 'TRAINING' : 'TEST DRIVE';
   ui.hint.style.opacity = (G.mode !== 'ranked' && !r.firstRaceGuide && r.runs <= 1 && r.steps < 120 * 8 && activeInput === 'keyboard') ? 1 : 0;
   if (G.mode === 'endless') Endless.hud();
 }
@@ -2922,15 +3062,23 @@ function frame(now) {
   let head = null;
   if (night && showCar) {
     head = { pos: xform(M, [0, 0.8, 2.6]), dir: norm(sub(F, mul(N, 0.12))), on: 1 };
-    for (const hp of carModel.info.heads) glows.push({ p: xform(M, add(hp, [0, 0, 0.12])), size: 0.55, col: [0.9, 0.86, 0.72] });
-    if (!racingNow) for (const tp of carModel.info.tails) glows.push({ p: xform(M, add(tp, [0, 0, -0.12])), size: 0.45, col: [0.35, 0.03, 0.02] });
+    for (const hp of carModel.info.heads) {
+      const p = xform(M, add(hp, [0, 0, 0.12]));
+      glows.push({ p, size: 0.36, col: [1.0, 0.95, 0.82] }, { p, size: 1.3, col: [0.17, 0.16, 0.13] });
+    }
+    if (!racingNow) for (const tp of carModel.info.tails) {
+      const p = xform(M, add(tp, [0, 0, -0.12]));
+      glows.push({ p, size: 0.24, col: [0.6, 0.07, 0.04] }, { p, size: 0.6, col: [0.14, 0.01, 0.01] });
+    }
   }
   if (racingNow && showCar) {
     const info = carModel.info, bodyUp = [0, car.susp, 0];
-    if (night && !((inp.brake > 0 && car.speed > 1) || car.braking || G.race.state === 'finished'))
-      for (const tp of info.tails) glows.push({ p: xform(M, add(add(tp, bodyUp), [0, 0, -0.12])), size: 0.5, col: [0.4, 0.03, 0.02] });
-    if ((inp.brake > 0 && car.speed > 1) || car.braking || G.race.state === 'finished')
-      for (const tp of info.tails) glows.push({ p: xform(M, add(add(tp, bodyUp), [0, 0, -0.12])), size: 0.8, col: [0.9, 0.09, 0.05] });
+    const braking = (inp.brake > 0 && car.speed > 1) || car.braking || G.race.state === 'finished';
+    if (night || braking) for (const tp of info.tails) {
+      const p = xform(M, add(add(tp, bodyUp), [0, 0, -0.12]));
+      if (braking) glows.push({ p, size: 0.3, col: [1.0, 0.3, 0.2] }, { p, size: 0.85, col: [0.26, 0.02, 0.015] });
+      else glows.push({ p, size: 0.24, col: [0.6, 0.07, 0.04] }, { p, size: 0.6, col: [0.14, 0.01, 0.01] });
+    }
     if (cam.kick > 0.25) for (const e of info.exhaust) {
       const f = cam.kick * (0.75 + Math.random() * 0.4);
       glows.push({ p: xform(M, add(e, [0, 0, -0.25])), size: 0.55 + f * 0.6, col: mul([1.0, 0.5, 0.12], f) });

@@ -80,6 +80,10 @@ float shadowAt(vec4 sh, vec3 n, float ndl) {
   return mix(1.0, s / cnt, smoothstep(0.0, 0.08, min(e.x, e.y)));
 }
 void main() {
+  if (uMat > 5.5) {                           // smoke and dust: soft round puffs, lit by the caller (uTint)
+    float a = vCol.r; a = a * a * (3.0 - 2.0 * a);
+    gl_FragColor = vec4(grade(mix(uTint, uFog, smoothstep(uFogRange.x, uFogRange.y, distance(vW, uCam)))), uAlpha * a); return;
+  }
   if (uMat > 4.5) {                           // lit windows and neon: no lighting, but they fade into the fog
     gl_FragColor = vec4(grade(mix(vCol * uTint, uFog, smoothstep(uFogRange.x, uFogRange.y * 1.4, distance(vW, uCam)))), 1.0); return;
   }
@@ -128,11 +132,11 @@ void main() {
     vec3 H = normalize(uSun + V);
     float nh = max(dot(n, H), 0.0);
     float fresnel = pow(1.0 - max(dot(n, V), 0.0), 4.0);
-    vec3 env = mix(uGndAmb * 0.70, uSkyRefl, smoothstep(-0.16, 0.32, Rv.y));
+    vec3 env = mix(uGndAmb * 0.62, uSkyRefl, smoothstep(-0.04, 0.10, Rv.y)) + uSkyRefl * 0.22 * exp(-abs(Rv.y) * 18.0);
     if (vSurface > 2.5 && vSurface < 3.5) {
       col = mix(col, env, 0.19 + 0.40 * fresnel) + uSunCol * pow(nh, 110.0) * 0.35 * sh;
     } else if (vSurface < 3.5) {
-      col = mix(col, env, 0.055 + 0.24 * fresnel) + uSunCol * (0.40 * pow(nh, 75.0) + 0.08 * pow(nh, 14.0)) * sh;
+      col = mix(col, env, 0.07 + 0.30 * fresnel) + uSunCol * (0.50 * pow(nh, 90.0) + 0.08 * pow(nh, 14.0)) * sh;
     }
   } else if (frozen) {
     float fr = pow(1.0 - max(dot(n, V), 0.0), 3.0);
@@ -284,7 +288,6 @@ const R = {
   theme: THEMES.valley, world: null, ground: null, props: null, signs: null, water: null, anims: [], sky: null,
   quality: 'high', shadowSize: 0, fbo: null, depthTex: null, colorRb: null,
 };
-const puff = (() => { const mb = new MeshBuilder(); mb.ico([0, 0, 0], [1, 1, 1], [1, 1, 1]); return upload(mb); })();
 // One reusable mesh for the soft underbody shade and the four tighter tire contacts.
 const carShadow = (() => {
   const circle = n => Array.from({ length: n }, (_, i) => [Math.cos(TAU * i / n), Math.sin(TAU * i / n)]);
@@ -386,14 +389,22 @@ const noiseTex = (() => {   // 128 x 128 smooth noise that repeats, for surface 
   gl.activeTexture(gl.TEXTURE0);
   return t;
 })();
-const glowMesh = (() => {   // a soft round light: bright in the middle, fading to nothing at the edge
-  const mb = new MeshBuilder(), n = 14;
-  for (let k = 0; k < n; k++) {
-    const a0 = k / n * TAU, a1 = (k + 1) / n * TAU;
-    mb.triC([0, 0, 0], [Math.cos(a0), Math.sin(a0), 0], [Math.cos(a1), Math.sin(a1), 0], [1, 1, 1], [0, 0, 0], [0, 0, 0]);
+// Rings of [radius, brightness] around a centre, as a flat disc facing +z. `wobble` makes the outline
+// irregular (a puff of smoke rather than a perfect circle).
+function softDisc(rings, n, wobble = 0) {
+  const mb = new MeshBuilder();
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const lobes = Array.from({ length: n }, () => 1 + (rnd() - 0.5) * wobble);
+  const at = (r, k) => { const a = k / n * TAU, w = r === 0 ? 1 : 1 + (lobes[k % n] - 1) * r; return [Math.cos(a) * r * w, Math.sin(a) * r * w, 0]; };
+  for (let k = 0; k < n; k++) for (let i = 0; i < rings.length - 1; i++) {
+    const [r0, v0] = rings[i], [r1, v1] = rings[i + 1], c0 = [v0, v0, v0], c1 = [v1, v1, v1];
+    if (r0 === 0) mb.triC([0, 0, 0], at(r1, k), at(r1, k + 1), c0, c1, c1);
+    else { mb.triC(at(r0, k), at(r1, k), at(r1, k + 1), c0, c1, c1); mb.triC(at(r0, k), at(r1, k + 1), at(r0, k + 1), c0, c1, c0); }
   }
   return upload(mb);
-})();
+}
+const glowMesh = softDisc([[0, 1], [0.16, 0.78], [0.38, 0.34], [0.66, 0.09], [1, 0]], 16);   // a light: bright core, soft halo
+const puffMesh = softDisc([[0, 1], [0.45, 0.72], [1, 0]], 11, 0.5);                           // smoke and dust
 const STREAK_N = 56, streakBuf = gl.createBuffer(), streakData = new Float32Array(STREAK_N * 54), streakMesh = { buf: streakBuf, count: 0 };
 gl.bindBuffer(gl.ARRAY_BUFFER, streakBuf); gl.bufferData(gl.ARRAY_BUFFER, streakData.byteLength, gl.DYNAMIC_DRAW);
 const streakList = Array.from({ length: STREAK_N }, () => ({ a: Math.random() * TAU, r: 0.35 + Math.random() * 1.3, sp: 0.6 + Math.random() * 0.8, w: 0.6 + Math.random() * 0.8 }));
@@ -540,7 +551,7 @@ const parts = [];
 function spawn(p, v, life, size, grow, tint, alpha, rise = 0) {
   const max = R.quality === 'low' ? 80 : 260;
   if (parts.length > max) parts.shift();
-  parts.push({ p, v, life, max: life, size, grow, tint, alpha, rise });
+  parts.push({ p, v, life, max: life, size, grow, tint, alpha, rise, rot: Math.random() * TAU, spin: (Math.random() - 0.5) * 2.4 });
 }
 function updateParts(dt) {
   for (let k = parts.length - 1; k >= 0; k--) {
@@ -715,9 +726,20 @@ function renderFrame(v) {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
   gl.disable(gl.POLYGON_OFFSET_FILL);
-  for (const q of parts) {
-    const t = 1 - q.life / q.max;
-    draw(puff, m4mul(m4T(q.p[0], q.p[1], q.p[2]), m4S(q.size + q.grow * t)), mul(q.tint, th.unlit ?? 1), q.alpha * (1 - t) * (1 - t * 0.3), 3);
+  if (parts.length) {   // smoke and dust: soft puffs that face the camera, lit by the sun and the sky
+    const rt = [view[0], view[4], view[8]], upv = [view[1], view[5], view[9]], fw = [view[2], view[6], view[10]];
+    const light = th.skyAmb.map((a, i) => Math.min(1.12, a * 0.95 + th.sunCol[i] * 0.5));
+    for (const q of parts) {
+      const t = 1 - q.life / q.max, s = (q.size + q.grow * t) * 1.6, a = q.rot + q.spin * t;
+      const c = Math.cos(a) * s, sn = Math.sin(a) * s;
+      const x = [rt[0] * c + upv[0] * sn, rt[1] * c + upv[1] * sn, rt[2] * c + upv[2] * sn];
+      const y = [upv[0] * c - rt[0] * sn, upv[1] * c - rt[1] * sn, upv[2] * c - rt[2] * sn];
+      const fire = q.tint[0] > 1;   // boost flames glow by themselves
+      const tint = fire ? mul(q.tint, th.unlit ?? 1) : [q.tint[0] * light[0], q.tint[1] * light[1], q.tint[2] * light[2]];
+      const fade = smooth(0, 0.1, t) * Math.pow(1 - t, 1.25);
+      draw(puffMesh, new Float32Array([x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, fw[0], fw[1], fw[2], 0, q.p[0], q.p[1], q.p[2], 1]),
+        tint, Math.min(1, q.alpha * 1.9) * fade, 6);
+    }
   }
   for (const gh of v.ghosts || []) for (const c of carParts(gh.model, gh.M, gh)) draw(c.m, c.M, gh.tint || [0.9, 1.35, 2.1], gh.a, 0);
   if (v.cursor) draw(arrow, v.cursor.M, v.cursor.tint, 0.85, 3);
@@ -731,7 +753,7 @@ function renderFrame(v) {
     const lampGlows = [];
     if (R.lamps.length) for (const p of R.lamps) { const d = len(sub(p, v.eye)); if (d < 320) lampGlows.push({ p, size: 1.7, col: [0.95, 0.68, 0.4] }, { p, size: 6, col: th.wet || th.cond.weather === 'fog' ? [0.16, 0.11, 0.06] : [0.07, 0.05, 0.03] }); }
     for (const g of v.glows.concat(lampGlows)) {
-      const p = add(g.p, mul(fw, 0.3)), s = g.size;   // nudged toward the camera so the car body doesn't hide it
+      const p = add(g.p, mul(norm(sub(v.eye, g.p)), 0.3)), s = g.size;   // nudged toward the eye, so the car body doesn't hide it
       draw(glowMesh, new Float32Array([rt[0] * s, rt[1] * s, rt[2] * s, 0, upv[0] * s, upv[1] * s, upv[2] * s, 0, fw[0], fw[1], fw[2], 0, p[0], p[1], p[2], 1]), g.col, 1, 4);
     }
   }

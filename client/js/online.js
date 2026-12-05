@@ -711,9 +711,9 @@ const online = (() => {
     if (count <= BOARD_PAGE) return { first, nav: '' };
     const button = (page, label, disabled, aria) => '<button type="button" class="board-page" data-page="' + page + '"' +
       (aria ? ' aria-label="' + aria + '"' : '') + (disabled ? ' disabled' : '') + '>' + label + '</button>';
-    return { first, nav: '<div class="board-pages">' + button('prev', '◀', board.page === 0, 'Previous ten') +
+    return { first, nav: '<div class="board-pages">' + button('prev', '<i class="ic ic-back solo"></i>', board.page === 0, 'Previous ten') +
       '<span>' + (first + 1) + '–' + Math.min(count, first + BOARD_PAGE) + ' of ' + count + '</span>' +
-      button('next', '▶', board.page >= pages - 1, 'Next ten') +
+      button('next', '<i class="ic ic-next solo"></i>', board.page >= pages - 1, 'Next ten') +
       (own >= 0 ? button('me', 'MY RANK', Math.floor(own / BOARD_PAGE) === board.page) : '') + '</div>' };
   }
   $('board').addEventListener('click', e => {
@@ -783,7 +783,7 @@ const online = (() => {
         const mode = def.daily ? 'daily' : def.gallery ? 'gallery' : 'campaign';
         if (mode === 'campaign') G.trackIdx = TRACKS.indexOf(def);
         startRace(def, mode, null, run);
-        toast('👻 Racing ' + driver + ' · ' + fmt(run.steps * DT));
+        toast('Racing ' + driver + ' · ' + fmt(run.steps * DT));
       }
     } catch (e) {
       if (current()) status(e.message || 'Could not open this recording.');
@@ -871,17 +871,22 @@ const online = (() => {
     return { id: t.id, custom: true, gallery: true, name: String(t.name || 'Track').slice(0, 32), world: t.world, code: t.code,
       medals: [r(a), r(a * 1.06), r(a * 1.16), r(a * 1.32)] };
   }
-  function trackCard(def, extra, buttons, key, record) {
+  // One community card: world, name, who made it, a little map, the times and the buttons.
+  function trackCard(def, by, stats, buttons, tools, key, record) {
     const mine = bestFor(def), holder = record && (record.id === O.uid ? nameOf(O.uid) : normalizeRacingName(record.name) || 'Someone');
-    return '<div class="tcard gcard" ' + key + '><div class="tnum" style="font-size:16px;line-height:18px">' + esc(THEMES[def.world].name) + '</div>' +
-      '<div class="tname">' + esc(def.name) + '</div>' + extra +
-      '<div class="tmedal" style="margin-top:6px">🏁 RECORD ' + (record ? fmt(record.s * DT) + ' · ' + esc(holder) : '—') + '</div>' +
-      '<div class="tmedal">YOUR BEST ' + (mine ? fmt(mine.steps * DT) : '—') + '</div><div class="gbtns">' + buttons + '</div></div>';
+    const stat = (label, value, who) => '<div><small>' + label + '</small><b>' + value + '</b>' + (who ? '<em>' + esc(who) + '</em>' : '') + '</div>';
+    return '<div class="tcard gcard" ' + key + '><div class="thead"><div class="ttl"><div class="tworld">' + esc(THEMES[def.world].name) + '</div>' +
+      '<div class="tname">' + esc(def.name) + '</div><div class="tby">' + by + '</div></div>' + trackMap(def.code) + '</div>' +
+      '<div class="gstats">' + stat('RECORD', record ? fmt(record.s * DT) : '—', record ? holder : '') + stats +
+      stat('YOUR BEST', mine ? fmt(mine.steps * DT) : '—') + '</div>' +
+      '<div class="gbtns">' + buttons + '</div><div class="gtools">' + tools + '</div></div>';
   }
+  const tool = (act, icon, label) => '<button data-gact="' + act + '"><i class="ic ic-' + icon + '"></i>' + label + '</button>';
   function renderGallery(el) {
-    const staff = STAFF_TRACKS.map((def, i) => trackCard(def, '<div class="tmedal">STAFF PICK · ' + (def.by ? 'BY ' + esc(def.by.toUpperCase()) + ' · ' : '') +
-      def.code.split(' ').filter(t => !DECOS.has(t)).length + ' PIECES</div>',
-      '<button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb" data-gact="board">LEADERBOARD</button><button class="tlb" data-gact="copy">EDIT A COPY</button>',
+    const pieces = code => code.split(' ').filter(t => !DECOS.has(t)).length + ' PIECES';
+    const staff = STAFF_TRACKS.map((def, i) => trackCard(def, 'STAFF PICK' + (def.by ? ' · BY ' + esc(def.by.toUpperCase()) : '') + ' · ' + pieces(def.code), '',
+      '<button class="tlb gplay" data-gact="play"><i class="ic ic-play"></i>PLAY</button>',
+      tool('board', 'trophy', 'LEADERBOARD') + tool('copy', 'copy', 'EDIT A COPY'),
       'data-staff="' + i + '"', recordFor(def))).join('');
     const list = galleryList(), state = trackFeed.state;
     const notice = ['error', 'cached'].includes(state) ? '<div class="bnote" role="status">' +
@@ -889,18 +894,43 @@ const online = (() => {
       state === 'loading' ? '<div class="bnote" role="status">Loading player tracks…</div>' : '';
     const players = list.map(t => {
       const def = galleryDef(t), liked = !!(myDoc().likes || {})[t.id];
-      return trackCard(def, '<div class="tmedal">BY ' + esc(safeRacingName(String(t.authorName || ''), 'Builder').toUpperCase()) + ' · ' + t.code.split(' ').length + ' PIECES</div>' +
-        '<div class="tmedal">AUTHOR ' + fmt(t.author.steps * DT) + '</div>',
-        '<button class="tlb" data-gact="play">▶ PLAY</button><button class="tlb' + (liked ? ' on' : '') + '" data-gact="like"' + (!O.ready || O.canWrite === false ? ' disabled' : '') + '>❤ ' + t.likes + '</button>' +
-        '<button class="tlb" data-gact="author">RACE AUTHOR</button><button class="tlb" data-gact="board">LEADERBOARD</button><button class="tlb" data-gact="copy">EDIT A COPY</button>',
+      return trackCard(def, 'BY ' + esc(safeRacingName(String(t.authorName || ''), 'Builder').toUpperCase()) + ' · ' + pieces(t.code),
+        '<div><small>AUTHOR</small><b>' + fmt(t.author.steps * DT) + '</b></div>',
+        '<button class="tlb gplay" data-gact="play"><i class="ic ic-play"></i>PLAY</button>' +
+        '<button class="tlb glike' + (liked ? ' on' : '') + '" data-gact="like" aria-label="' + (liked ? 'Unlike' : 'Like') + ' this track"' + (!O.ready || O.canWrite === false ? ' disabled' : '') + '><i class="ic ic-heart"></i>' + t.likes + '</button>',
+        tool('author', 'ghost', 'RACE AUTHOR') + tool('board', 'trophy', 'LEADERBOARD') + tool('copy', 'copy', 'EDIT A COPY'),
         'data-g="' + esc(t.id) + '"', recordFor(def, t));
     }).join('');
-    el.innerHTML = '<h3 class="community-head">STAFF TRACKS</h3><div class="gscroll">' + staff + '</div>' +
-      '<h3 class="community-head">PLAYER TRACKS</h3>' + notice +
+    const head = title => '<h3 class="community-head"><span>' + title + '</span><span class="gnav">' +
+      '<button data-scroll="-1" aria-label="Scroll ' + title.toLowerCase() + ' back"><i class="ic ic-back solo"></i></button>' +
+      '<button data-scroll="1" aria-label="Scroll ' + title.toLowerCase() + ' on"><i class="ic ic-next solo"></i></button></span></h3>';
+    // keep each row where it was scrolled to when the list is drawn again (after a like, say)
+    const kept = [...el.querySelectorAll('.gscroll')].map(row => row.scrollLeft);
+    el.innerHTML = '<div class="gsec">' + head('STAFF TRACKS') + '<div class="gscroll">' + staff + '</div></div>' +
+      '<div class="gsec">' + head('PLAYER TRACKS') + notice +
       (players ? '<div class="gscroll">' + players + '</div>' : state === 'loading' ? '' :
-        '<div class="tcard"><div class="tname">NO PLAYER TRACKS YET</div><div class="tlock">Build one in the Track Editor, finish a test drive, then press PUBLISH.</div></div>');
+        '<div class="tcard gempty"><div class="tname">NO PLAYER TRACKS YET</div><div class="tlock"><i class="ic ic-edit"></i><span>Build one in the Track Editor, finish a test drive, then press PUBLISH.</span></div></div>') + '</div>';
+    el.querySelectorAll('.gscroll').forEach((row, i) => {
+      const sec = row.closest('.gsec'), [back, on] = sec.querySelectorAll('[data-scroll]');
+      const update = () => {
+        const end = row.scrollWidth - row.clientWidth;
+        row.classList.toggle('fade-l', row.scrollLeft > 4);
+        row.classList.toggle('fade-r', row.scrollLeft < end - 4);
+        sec.classList.toggle('scrolls', end > 4);
+        back.disabled = row.scrollLeft <= 4; on.disabled = row.scrollLeft >= end - 4;
+      };
+      if (kept[i]) row.scrollLeft = kept[i];
+      row.addEventListener('scroll', update, { passive: true });
+      update();
+    });
   }
   function galleryClick(e) {
+    const nav = e.target.closest('[data-scroll]');
+    if (nav) {
+      const row = nav.closest('.gsec')?.querySelector('.gscroll');
+      if (row) { sound.click(); row.scrollBy({ left: Math.sign(Number(nav.dataset.scroll)) * row.clientWidth * 0.85, behavior: 'smooth' }); }
+      return;
+    }
     const b = e.target.closest('[data-gact]'), card = e.target.closest('.gcard');
     if (!card) return;
     const a = b ? b.dataset.gact : 'play';
@@ -981,7 +1011,7 @@ const online = (() => {
     if (!proof || proof.code !== withRunoff(G.editor.toks.join(' '))) { toast('Finish this layout in a full TEST DRIVE to verify it.', true); return; }
     $('board').innerHTML = '<div class="ptitle" style="font-size:38px">PUBLISH TRACK</div><div class="bpanel"><div class="bnote">Verified author time · ' + fmt(proof.steps * DT) + '. Players can race your ghost.</div>' +
       '<label for="pubName">Track name</label><input id="pubName" maxlength="32" placeholder="Track name" spellcheck="false"><div class="bnote" id="pubMsg" role="status"></div></div>' +
-      '<div class="finbtns"><button class="bigbtn" id="pubGo"><span class="un">⬆ PUBLISH</span></button><button class="btn2" data-act="boardClose"><span class="un">CANCEL</span></button></div>';
+      '<div class="finbtns"><button class="bigbtn" id="pubGo"><span class="un"><i class="ic ic-upload"></i>PUBLISH</span></button><button class="btn2" data-act="boardClose"><span class="un">CANCEL</span></button></div>';
     O.board = null; showOverlay('board');
     const input = $('pubName'), go = $('pubGo'), msg = $('pubMsg'), editor = G.editor;
     input.value = editor.publication ? editor.name : ''; input.focus();
@@ -1079,7 +1109,7 @@ const online = (() => {
     const online = [...new Map(lobby.filter(p => p.by).map(p => [p.by, p])).values()];
     let html = '<div class="topbar"><button class="back" data-act="back"><span class="un">← BACK</span></button><h2>PARTY RACE</h2></div><div class="pwrap">';
     html += '<div class="ppanel"><div class="glabel">ONLINE NOW · ' + online.length + '</div><div class="plist2">' +
-      online.map(p => '<div class="prow">' + (p.by === O.uid ? '🟢 ' : '⚪ ') + esc(peerName(p)) + '</div>').join('') + '</div>' +
+      online.map(p => '<div class="prow">' + '<i class="pdot' + (p.by === O.uid ? ' me' : '') + '"></i>' + esc(peerName(p)) + '</div>').join('') + '</div>' +
       '<div class="bnote">Everyone who has this game open shows up here. Share the game with friends so they can join.</div></div>';
     if (!P) {
       const parties = [];
@@ -1095,8 +1125,8 @@ const online = (() => {
     } else {
       const peers = P.room.peers().filter(p => p.kind === 'viewer');
       html += '<div class="ppanel"><div class="glabel">PARTY ' + esc(P.code.toUpperCase()) + (P.host ? ' · YOU ARE THE HOST' : '') + '</div>' +
-        peers.map(p => { const pr = p.presence || {}, st = pr.fin ? '🏁 ' + fmt(pr.fin * DT) : pr.rid && P.raceId && pr.rid === P.raceId ? '🏎 racing' : 'ready';
-          return '<div class="prow">' + (pr.host ? '👑 ' : '') + esc(peerName(p)) + ' · ' + recordedClass(pr).name + '<span class="pst">' + st + '</span></div>'; }).join('') +
+        peers.map(p => { const pr = p.presence || {}, st = pr.fin ? 'finished ' + fmt(pr.fin * DT) : pr.rid && P.raceId && pr.rid === P.raceId ? 'racing' : 'ready';
+          return '<div class="prow">' + (pr.host ? '<i class="ic ic-crown"></i>' : '') + esc(peerName(p)) + ' · ' + recordedClass(pr).name + '<span class="pst">' + st + '</span></div>'; }).join('') +
         (P.host ? '<div class="glabel" style="margin-top:18px">TRACK</div><select id="pTrack">' + partyTracks().map(t => '<option value="' + esc(t.key) + '"' + (t.key === P.trackKey ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' +
           '<div class="finbtns" style="justify-content:flex-start;margin-top:12px"><button class="bigbtn" id="pStart"><span class="un">START RACE ▶</span></button><button class="btn2" id="pLeave"><span class="un">LEAVE</span></button></div>'
           : '<div class="bnote">Waiting for the host to start the race…</div><div class="finbtns" style="justify-content:flex-start"><button class="btn2" id="pLeave"><span class="un">LEAVE</span></button></div>') + '</div>';
@@ -1147,7 +1177,7 @@ const online = (() => {
     P.raceId = race.id; P.results = false; P.samples.clear();
     startRace(def, 'party');
     P.room.presence({ rid: race.id, fin: null, p: null, car: G.race.look, handlingVersion: G.race.handlingVersion }).catch(() => {});
-    toast('🏁 Party race! ' + def.name);
+    toast('Party race! ' + def.name);
   }
   function backToParty() { clearTags(); if (O.party) { showScreen('party'); renderParty(); } else showScreen('menu'); }
   function partyFinished(steps) {
@@ -1212,7 +1242,7 @@ const online = (() => {
         let el = O.tagEls.get(c.peer);
         if (!el) { el = document.createElement('div'); el.className = 'ntag'; $('tags').appendChild(el); O.tagEls.set(c.peer, el); }
         seen.add(c.peer);
-        el.textContent = c.name + (c.tag ? ' · ' + c.tag : '') + (c.fin ? ' 🏁' : '');
+        el.textContent = c.name + (c.tag ? ' · ' + c.tag : '') + (c.fin ? ' · FINISHED' : '');
         el.style.color = c.ink;
         if (w <= 0.5) { el.style.display = 'none'; continue; }
         el.style.display = 'block';
