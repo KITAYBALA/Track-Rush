@@ -9,7 +9,7 @@ const adminSQL = 'EXISTS (SELECT 1 FROM studio_owner WHERE pid=?)';
 const ownerCarTuning = Object.freeze({
   ENGINE:45, MAXV:96, BRAKE:60, GRIP:20, DRIFTGRIP:3.8, DRIFTYAW:1.5, CATCH:0.98, ICEGRIP:4.8, YAW:4.12,
 });
-const editorSQL = '(' + adminSQL + ' OR EXISTS (SELECT 1 FROM studio_testers WHERE pid=?))';
+const staffSQL = '(' + adminSQL + ' OR EXISTS (SELECT 1 FROM studio_testers WHERE pid=?))';
 const trackColumns = 'id,owner_id,legacy_uid,author_name,name,world,code,medals,author,updated,revision';
 const forbidden = c => c.fail(403,'studio_access','Your account does not have permission for this change.');
 const missing = c => c.fail(404,'not_found','This item is no longer available.');
@@ -135,8 +135,6 @@ async function roleActions(c,p,env,body) {
     let difference=0;
     for (let i=0;i<64;i++) difference|=digest.charCodeAt(i)^fingerprint.charCodeAt(i);
     if (difference) throw forbidden(c);
-    // The key is the owner's proof. Entering it moves the owner role to this driver, so the owner can sign in
-    // again after a site move or a cleared browser; the driver that held it before becomes a plain player.
     await c.exec(db,'INSERT INTO studio_owner(slot,pid,claimed) VALUES(1,?,?) ON CONFLICT(slot) DO UPDATE SET pid=excluded.pid,claimed=excluded.claimed',p.id,t);
     return {...p,role:'admin',ownerCarTuning};
   }
@@ -146,7 +144,7 @@ async function roleActions(c,p,env,body) {
     const digest=await c.hash(body.token);
     // Require an unused, live invite and a new tester in the same transaction as consumption.
     try {
-      await db.batch([c.check(db,'EXISTS(SELECT 1 FROM studio_invites WHERE digest=? AND revoked IS NULL AND used IS NULL AND expires>?) AND NOT '+editorSQL,digest,t,p.id,p.id),
+      await db.batch([c.check(db,'EXISTS(SELECT 1 FROM studio_invites WHERE digest=? AND revoked IS NULL AND used IS NULL AND expires>?) AND NOT '+staffSQL,digest,t,p.id,p.id),
         c.query(db,'INSERT INTO studio_testers(pid,granted_by,granted) SELECT ?,issuer,? FROM studio_invites WHERE digest=?',p.id,t,digest),
         c.query(db,'UPDATE studio_invites SET used=?,used_by=? WHERE digest=?',t,p.id,digest)]);
     } catch (e) { if (c.conflicted(e)) throw invalidInvite(c); throw e; }
@@ -197,16 +195,15 @@ async function roleActions(c,p,env,body) {
 
 async function changeTrack(c,p,body,route) {
   const {db,method,t}=c, [,id,ghost]=route;
-  if (p.role==='player') throw forbidden(c);
   if (!id && method==='POST') {
     c.fields(body,['name','world','code','ghost']);
     const name=title(c,body.name), rec=publication(c,body,p.name);
     const result=await c.one(db,`INSERT INTO studio_tracks(id,owner_id,author_name,name,world,code,medals,author,ghost,created,updated)
-      SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE `+editorSQL+` ON CONFLICT(owner_id,world,code) DO NOTHING RETURNING `+trackColumns,
-      crypto.randomUUID(),p.id,p.name,name,rec.world,rec.code,rec.medals,rec.author,rec.ghost,t,t,p.id,p.id);
+      VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,world,code) DO NOTHING RETURNING `+trackColumns,
+      crypto.randomUUID(),p.id,p.name,name,rec.world,rec.code,rec.medals,rec.author,rec.ghost,t,t);
     if (result) return {track:trackRow(result)};
-    const existing=await c.one(db,'SELECT '+trackColumns+',ghost FROM studio_tracks WHERE owner_id=? AND world=? AND code=? AND '+editorSQL,p.id,rec.world,rec.code,p.id,p.id);
-    if (!existing) throw forbidden(c);
+    const existing=await c.one(db,'SELECT '+trackColumns+',ghost FROM studio_tracks WHERE owner_id=? AND world=? AND code=?',p.id,rec.world,rec.code);
+    if (!existing) throw stale(c);
     if (existing.name===name && existing.ghost===rec.ghost) return {track:trackRow(existing)};
     throw c.fail(409,'duplicate','You have already published this layout. Update its existing gallery entry.');
   }
@@ -217,9 +214,9 @@ async function changeTrack(c,p,body,route) {
   if (!old) throw missing(c);
   if (p.role!=='admin' && p.id!==old.owner_id) throw forbidden(c);
   if (old.revision!==body.revision) throw stale(c);
-  // The role and ownership are checked at the write, even if revoked since the initial lookup.
-  const where=' WHERE id=? AND revision=? AND ('+adminSQL+' OR (owner_id=? AND EXISTS(SELECT 1 FROM studio_testers WHERE pid=?)))';
-  const keys=[id,body.revision,p.id,p.id,p.id];
+  // Check the author or current moderator at the same time as the revision.
+  const where=' WHERE id=? AND revision=? AND (owner_id=? OR '+adminSQL+')';
+  const keys=[id,body.revision,p.id,p.id];
   let result;
   if (method==='DELETE') {
     const r=await c.exec(db,'DELETE FROM studio_tracks'+where,...keys);
@@ -243,7 +240,7 @@ async function changeTrack(c,p,body,route) {
     }
     if (result) return {track:trackRow(result)};
   }
-  if ((await me(c)).role==='player') throw forbidden(c);
+  if (old.owner_id!==p.id && (await me(c)).role!=='admin') throw forbidden(c);
   throw stale(c);
 }
 

@@ -57,6 +57,7 @@ function fmt(t) { if (!isFinite(t)) return '—'; const m = Math.floor(t / 60), 
 //   R / L tight turn · RR / LL wide turn · RB / LB wide banked turn
 //   U / D ramp up / down · G gap · v / ^ lower / raise (no piece) · O loop
 // ---------------------------------------------------------------------
+const COURSE_PIECE_LIMIT = 1024;
 const S = 24, W = 14, LV = 4, THICK = 1.2, GROUND_Y = -16;
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const LOOP_R = 10, LOOP_A = 10, BANK = 0.62, WALL = 1.12;
@@ -160,10 +161,8 @@ function recordedClass(run) {
   return classFor(style, rivalHandlingVersion(style, run));
 }
 // Only public bodies travel in shared ghosts, Studio proofs and Ranked lineups.
-// Room to grow: [body, paint, stripes, wheels, sticker]. The Ranked server still checks the older,
-// smaller limits (RANKED_LOOK_SIZES), so the Ranked lobby sends parts beyond them as the default.
+// Body, paint, stripes, wheels and sticker. Shared by the browser and Ranked Worker.
 const CAR_LOOK_SIZES = [OWNER_CAR_STYLE, 96, 32, 32, 12];
-const RANKED_LOOK_SIZES = [OWNER_CAR_STYLE, 42, 9, 11, 6];
 function validCarLook(look) {
   return Array.isArray(look) && look.length >= 3 && look.length <= CAR_LOOK_SIZES.length &&
     CAR_LOOK_SIZES.every((size, i) => i >= look.length || (Number.isInteger(look[i]) && look[i] >= 0 && look[i] < size));

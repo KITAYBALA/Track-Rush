@@ -387,6 +387,55 @@ function reply(code, body, cookie) {
   if (cookie) headers['Set-Cookie']=cookie;
   return new Response(JSON.stringify(body),{status:code,headers});
 }
+function studioContext(path,method,t,db,secret) {
+  return {path,method,t,db,secret,Sim,query,one,many,exec,check,conflicted,fail,fields,token,hash,reply,requestBody,rate};
+}
+
+// Static distributions have no Ranked cookie. A Studio installation is independent
+// of both the public racer ID and the cookie identity. Roles still live in Studio.
+export async function handleInstallStudio(request,env,operation,lookupDriver) {
+  fields(operation,['credential','path','method','body']);
+  const {credential,path,method,body={}}=operation;
+  if (typeof credential!=='string' || !/^[a-f0-9]{64}$/.test(credential))
+    throw fail(401,'credential','This driver session is unavailable. Reload and try again.');
+  if (typeof path!=='string' || typeof method!=='string' || !body || typeof body!=='object' || Array.isArray(body))
+    throw fail(400,'operation','Invalid Studio operation.');
+  const actions={
+    'studio/me':['GET'], 'studio/access':['GET'], 'studio/redeem':['POST'], 'studio/claim':['POST'],
+    'studio/invites':['POST'], 'studio/tracks':['POST'], session:['POST']
+  };
+  let methods=Object.hasOwn(actions,path) ? actions[path] : null;
+  if (/^studio\/invites\/[a-z0-9-]{36}$/.test(path)) methods=['DELETE'];
+  if (/^studio\/members\/[a-z0-9-]{36}$/.test(path)) methods=['POST','DELETE'];
+  if (/^studio\/tracks\/[A-Za-z0-9_-]{1,64}$/.test(path)) methods=['PATCH','DELETE'];
+  if (!methods?.includes(method)) throw fail(404,'route','Unknown Studio operation.');
+  if (method==='GET') fields(body,[]);
+  const db=env.DB.withSession ? env.DB.withSession('first-primary') : env.DB;
+  const t=typeof env.now==='function' ? env.now() : Date.now();
+  const secret=await hash('trackrush/studio/install/v1:'+credential);
+  if (path==='session') {
+    // A name alone never authenticates a builder. Only use the current reservation
+    // under this credential; the same operation from two tabs creates one account.
+    fields(body,['name']);
+    const digest=await hash(secret);
+    const current=await one(db,'SELECT id,name FROM ranked_players WHERE credential=?',digest);
+    const driver=await lookupDriver({DB:db},{credential});
+    const id=current?.id || crypto.randomUUID();
+    const name=driver.name || 'Racer '+id.slice(0,4).toUpperCase();
+    if (!current) {
+      await rate(db,'studio-install-registrations',t,60000,400);
+      await exec(db,'INSERT INTO ranked_players(id,credential,name,rank) VALUES(?,?,?,?) ON CONFLICT(credential) DO NOTHING',
+        id,digest,name,JSON.stringify(Rules.initial()));
+    } else if (current.name!==name) {
+      await exec(db,'UPDATE ranked_players SET name=? WHERE id=?',name,id);
+    }
+    return handleStudio(request,env,studioContext('/me','GET',t,db,secret));
+  }
+  const inner=new Request(request.url,{method, headers:{'Content-Type':'application/json'},
+    ...(method==='GET' ? {} : {body:JSON.stringify(body)})});
+  return handleStudio(inner,env,studioContext(path.slice('studio'.length),method,t,db,secret));
+}
+
 export async function handleRanked(request, env) {
   try {
     const url = new URL(request.url), at = url.pathname.lastIndexOf(API+'/');
@@ -401,8 +450,7 @@ export async function handleRanked(request, env) {
     const db = env.DB?.withSession ? env.DB.withSession('first-primary') : env.DB;
     if (!db) throw fail(503,'service','The ranked service is unavailable.');
     const secret = (request.headers.get('Cookie')||'').match(/(?:^|;\s*)trackrush_ranked=([a-zA-Z0-9_-]{43})(?:;|$)/)?.[1];
-    if (studio) return await handleStudio(request,env,{path:path.slice('/studio'.length),method,t,db,secret,Sim,
-      query,one,many,exec,check,conflicted,fail,fields,token,hash,reply,requestBody,rate});
+    if (studio) return await handleStudio(request,env,studioContext(path.slice('/studio'.length),method,t,db,secret));
     const body = method==='GET'?{}:await requestBody(request);
     const withSimulation = method==='POST' && matchRoute.exec(path)?.[2]==='inputs';
     let ctx = secret ? await authenticate(db,await hash(secret),t,withSimulation) : null;

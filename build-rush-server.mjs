@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm';
 const js = new URL('./client/js/', import.meta.url);
 const destination = new URL('./server/rush-game.mjs', import.meta.url);
 const source = name => readFile(new URL(name, js), 'utf8');
-const [core, worlds, game, backend, collection, economy, endless] = await Promise.all(
-  ['core.js', 'worlds.js', 'game.js', 'backend.js', 'collection.js', 'economy.js', 'endless.js'].map(source));
+const [core, worlds, game, namePolicy, collection, economy, endless] = await Promise.all(
+  ['core.js', 'worlds.js', 'game.js', 'name-policy.js', 'collection.js', 'economy.js', 'endless.js'].map(source));
 
 function section(text, pattern, label) {
   const match = text.match(pattern);
@@ -25,7 +25,7 @@ const daily = [section(game, /^(const DAY_ONE = [^;]+;)$/m, 'game.js DAY_ONE'),
 const ghostEvery = section(game, /^const GHOST_EVERY = (\d+), CD_STEP = \d+;$/m, 'game.js GHOST_EVERY');
 const cdStep = section(game, /^const GHOST_EVERY = \d+, CD_STEP = (\d+);$/m, 'game.js CD_STEP');
 const endlessCore = section(endless, /^(const EndlessCore = \(\(\) => \{[\s\S]+?^\}\)\(\);)$/m, 'endless.js EndlessCore');
-const names = section(backend, /^(const NAME_BLOCK_ANYWHERE = [\s\S]+?^function normalizeRacingName\(value\) \{[\s\S]+?^\})$/m, 'backend.js names');
+const names = section(namePolicy, /^(const NAME_BLOCK_ANYWHERE = [\s\S]+?^function normalizeRacingName\(value\) \{[\s\S]+?^\})$/m, 'name-policy.js names');
 // Driver tags and tag colours a player may show, from the shop and the reward collection.
 const shopItems = section(economy, /^  const catalog = (\[[\s\S]*?^  \]);$/m, 'economy.js shop');
 const rewardItems = runInNewContext(collection + '\nRushCollection.items', { window: {} });

@@ -48,3 +48,46 @@ CREATE INDEX IF NOT EXISTS studio_track_order ON studio_tracks(updated,id);
 CREATE TABLE IF NOT EXISTS studio_seed (
   id TEXT PRIMARY KEY, nonce TEXT NOT NULL
 );
+
+-- Live Knockout and shared racing names
+CREATE TABLE IF NOT EXISTS play_racing_names (
+  owner TEXT PRIMARY KEY,
+  name_key TEXT UNIQUE,
+  name TEXT NOT NULL,
+  revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS live_ko_matches (
+  id TEXT PRIMARY KEY,
+  track TEXT NOT NULL,
+  start INTEGER NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 0,
+  decision TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_ko_match_age ON live_ko_matches(start);
+CREATE TABLE IF NOT EXISTS live_ko_seats (
+  racer TEXT PRIMARY KEY,
+  ticket TEXT NOT NULL UNIQUE,
+  joined INTEGER NOT NULL,
+  seen INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  car TEXT NOT NULL,
+  mid TEXT REFERENCES live_ko_matches(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS live_ko_queue ON live_ko_seats(mid,joined);
+CREATE TABLE IF NOT EXISTS live_ko_drivers (
+  mid TEXT NOT NULL REFERENCES live_ko_matches(id) ON DELETE CASCADE,
+  racer TEXT NOT NULL,
+  sid TEXT NOT NULL,
+  label TEXT NOT NULL,
+  car TEXT NOT NULL,
+  seen INTEGER NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,
+  steps INTEGER NOT NULL DEFAULT 0,
+  gates TEXT NOT NULL DEFAULT '[]',
+  splits TEXT NOT NULL DEFAULT '[]',
+  pose TEXT,
+  finish INTEGER,
+  departed INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(mid,racer),
+  UNIQUE(mid,sid)
+);

@@ -1,4 +1,5 @@
 import './build-sim.mjs';
+import { bundlePlay } from './play/build.mjs';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,6 +13,7 @@ const output = path.join(project, 'dist');
 const folders = [
   ['', /^(?:(?:index|move)\.html|[\w-]+\.(?:css|png|webp|svg|ico))$/],
   ['js', /^[\w-]+\.js$/],
+  ['picker', /^[\w-]+\.webp$/],
   ['race-art', /^[\w-]+\.(?:png|webp|jpeg|jpg|svg)$/],
   ['licenses', /^[\w-]+\.txt$/],
 ];
@@ -51,7 +53,7 @@ async function collectAssets() {
 function linkModules(sim, ranked, studio, archive) {
   const physicsExports = /^export\s*\{\s*RankedSim\s+as\s+Sim,\s*Rules,\s*courses,\s*badgeIds\s*\};?\s*$/m;
   const physicsImport = /^import\s*\{\s*Sim,\s*Rules,\s*courses,\s*badgeIds\s*\}\s*from\s*['"]\.\/sim\.mjs['"];?\s*$/m;
-  const apiExport = /^export\s+(?=(?:async\s+)?function\s+handleRanked\b)/m;
+  const apiExport = /^export\s+(?=(?:async\s+)?function\s+(?:handleRanked|handleInstallStudio)\b)/gm;
   const studioImport = /^import \{ handleStudio \} from '\.\/studio\.mjs';$/m;
   const archiveImport = /^import legacyTracks from '\.\/legacy-tracks\.json' with \{ type: 'json' \};$/m;
   const studioExport = /^export (?=async function handleStudio\b)/m;
@@ -66,7 +68,7 @@ function linkModules(sim, ranked, studio, archive) {
   if (/^\s*(?:import|export)\s/m.test([simBody,studioBody,apiBody].join('\n'))) throw new Error('Unexpected unbundled module dependency');
   return 'const simulation = (() => {\n' + simBody + '\n})();\n' +
     'const handleStudio = (() => {\n' + studioBody + '\nreturn handleStudio;\n})();\n' +
-    'const handleRanked = (() => {\n' + apiBody + '\nreturn handleRanked;\n})();\n';
+    'const {handleRanked, handleInstallStudio} = (() => {\n' + apiBody + '\nreturn {handleRanked, handleInstallStudio};\n})();\n';
 }
 
 // Included verbatim in the Worker. A mount prefix is allowed ahead of each
@@ -76,6 +78,8 @@ async function fetchGame(request, env) {
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); }
   catch { return new Response('Malformed URL', { status: 400 }); }
+  const playPrefix = '/api/play/v1';
+  if (pathname.startsWith(playPrefix + '/')) return handlePlay(request, env, pathname.slice(playPrefix.length));
   if (/\/api\/ranked\/v1(?:\/|$)/.test(pathname)) return handleRanked(request, env);
   if (/\/api(?:\/|$)/.test(pathname)) return new Response('Unknown API route', { status: 404 });
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -85,7 +89,7 @@ async function fetchGame(request, env) {
   const leaf = segments.pop();
   const parent = segments.pop();
   let name = leaf || 'index.html';
-  if (['js','race-art','licenses'].includes(parent)) name = parent + '/' + name;
+  if (['js','picker','race-art','licenses'].includes(parent)) name = parent + '/' + name;
   if (!Object.hasOwn(publicAssets, name)) return new Response('Not found', { status: 404 });
   const asset = publicAssets[name];
   const headers = {
@@ -115,7 +119,7 @@ for (const entry of journal.entries) {
   const migration = await readFile(path.join(project, 'drizzle', entry.tag + '.sql'), 'utf8');
   if (!migration.trim()) throw new Error('Empty D1 migration ' + entry.tag);
 }
-const worker = linkModules(sim, ranked, studio, archive) + '\nconst publicAssets = ' + JSON.stringify(assets) + ';\n' +
+const worker = linkModules(sim, ranked, studio, archive) + await bundlePlay() + '\nconst publicAssets = ' + JSON.stringify(assets) + ';\n' +
   fetchGame.toString() + '\nexport default { fetch: fetchGame };\n';
 await rm(output, { recursive: true, force: true });
 await Promise.all([mkdir(path.join(output, 'server'), { recursive: true }), mkdir(path.join(output, '.openai'), { recursive: true })]);
